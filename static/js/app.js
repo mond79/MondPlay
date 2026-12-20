@@ -496,11 +496,31 @@ const App = {
         const progressBar = document.getElementById('scan-progress-bar');
         const statusText = document.getElementById('scan-status-text');
         const countText = document.getElementById('scan-count-text');
-        
+
+        // 입력창에 폴더 경로를 적어두고 [추가] 버튼을 깜빡 누르지 않은 경우 자동으로 먼저 등록
+        const folderInput = document.getElementById('folder-path-input');
+        const pendingPath = folderInput ? folderInput.value.trim() : '';
+        if (pendingPath) {
+            try {
+                const addRes = await fetch('/api/settings/folders', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: pendingPath })
+                });
+                if (addRes.ok || addRes.status === 409) {
+                    folderInput.value = '';
+                    await this._loadFolders();
+                } else {
+                    const addErr = await addRes.json().catch(() => ({}));
+                    if (addErr.error) this.showToast(addErr.error);
+                }
+            } catch (_) {}
+        }
+
         scanBtn.disabled = true;
         scanBtn.style.display = 'none';
         progressContainer.style.display = 'block';
-        
+
         statusText.innerHTML = '스캔 준비 중... <span id="scan-current-file" style="opacity: 0.6; margin-left: 6px;"></span>';
         progressBar.style.width = '0%';
         countText.textContent = '';
@@ -554,19 +574,29 @@ const App = {
 
                         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
                         document.getElementById('nav-songs').classList.add('active');
-                        this._resetScanButton(scanBtn);
                     }
                 } catch (e) {
                     clearInterval(pollInterval);
-                    scanBtn.disabled = false;
-                    this._resetScanButton(scanBtn);
+                    this._resetScanUI();
                 }
             }, 500);
 
         } catch (e) {
             console.error('스캔 오류:', e);
             this.showToast('스캔 중 오류가 발생했습니다');
+            this._resetScanUI();
+        }
+    },
+
+    _resetScanUI() {
+        const scanBtn = document.getElementById('btn-scan-all');
+        const progressContainer = document.getElementById('scan-progress-container');
+        const progressBar = document.getElementById('scan-progress-bar');
+        if (progressContainer) progressContainer.style.display = 'none';
+        if (progressBar) progressBar.style.width = '0%';
+        if (scanBtn) {
             scanBtn.disabled = false;
+            scanBtn.style.display = '';
             this._resetScanButton(scanBtn);
         }
     },

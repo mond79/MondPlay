@@ -23,22 +23,24 @@ a = Analysis(
     ],
     hiddenimports=[
         'flask',
-        'flask_cors',
         'mutagen',
         'mutagen.mp3',
         'mutagen.flac',
         'mutagen.mp4',
+        'mutagen.oggvorbis',
+        'mutagen.wave',
         'mutagen.id3',
         'colorthief',
         'PIL',
         'PIL.Image',
+        'PIL.ImageDraw',
+        'PIL.ImageFilter',
+        'qrcode',
+        'qrcode.image.pil',
         'jinja2',
         'jinja2.ext',
         'werkzeug',
         'werkzeug.serving',
-        'werkzeug.debug',
-        'pkg_resources.py2_warn',
-        'engineio.async_drivers.threading',
         'sqlite3',
     ],
     hookspath=[],
@@ -69,7 +71,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    # icon='static/img/icon-512.png',  # 아이콘 파일 (ico 변환 후 활성화)
+    icon=os.path.join(PROJECT_ROOT, 'static', 'img', 'mondplay.ico'),
 )
 
 coll = COLLECT(

@@ -25,6 +25,8 @@ DisableProgramGroupPage=yes
 ; 출력 설치파일 경로 및 이름
 OutputDir=installer_output
 OutputBaseFilename=MondPlay_Setup_v{#MyAppVersion}
+SetupIconFile=static\img\mondplay.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 ; 압축 설정 (설치파일 크기 최소화)
 Compression=lzma2/ultra64
 SolidCompression=yes
