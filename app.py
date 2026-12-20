@@ -762,6 +762,47 @@ def api_reset_library():
     return jsonify({'success': True})
 
 
+@app.route('/api/settings/fix-encoding', methods=['POST'])
+def api_fix_encoding():
+    """보관함 내 깨진 CP949/Latin-1 한글 태그를 DB와 실제 오디오 파일(UTF-8)에 일괄 복구"""
+    songs = db.get_all_songs()
+    text_fields = (
+        'title', 'artist', 'album', 'album_artist',
+        'composer', 'lyricist', 'genre', 'grouping', 'comment', 'lyrics'
+    )
+
+    fixed_count = 0
+    file_updated_count = 0
+
+    for song in songs:
+        updates = {}
+        for field in text_fields:
+            orig = song.get(field) or ''
+            if not orig:
+                continue
+            repaired = scanner.fix_mojibake(orig)
+            if repaired != orig:
+                updates[field] = repaired
+
+        if updates:
+            db.update_song(song['id'], updates)
+            fixed_count += 1
+            file_path = song.get('file_path') or ''
+            if file_path and os.path.isfile(file_path):
+                try:
+                    if tag_writer.write_metadata(file_path, updates):
+                        file_updated_count += 1
+                except Exception as e:
+                    print(f"인코딩 복구 파일 쓰기 스킵 [{file_path}]: {e}")
+
+    return jsonify({
+        'success': True,
+        'fixed_count': fixed_count,
+        'file_updated_count': file_updated_count,
+        'total_songs': len(songs)
+    })
+
+
 @app.route('/api/tools/directories')
 def api_get_directories():
     """서버의 디렉토리 목록을 안전하게 반환합니다."""

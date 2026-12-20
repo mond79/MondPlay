@@ -128,6 +128,42 @@ const App = {
         // 전체 스캔
         document.getElementById('btn-scan-all').addEventListener('click', () => this._scanAll());
 
+        // 깨진 한글 태그 일괄 복구
+        const fixEncBtn = document.getElementById('btn-fix-encoding');
+        if (fixEncBtn) {
+            fixEncBtn.addEventListener('click', async () => {
+                const origHtml = fixEncBtn.innerHTML;
+                fixEncBtn.disabled = true;
+                fixEncBtn.textContent = '⏳ 깨진 한글 태그 복구 중...';
+                try {
+                    const res = await fetch('/api/settings/fix-encoding', { method: 'POST' });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        if (data.fixed_count > 0) {
+                            await Promise.all([
+                                Library.loadSongs(),
+                                Library.loadAlbums(),
+                                Library.loadArtists(),
+                                Playlist.loadPlaylists()
+                            ]);
+                            this.refreshCurrentView();
+                            this.showToast(`✨ 깨진 한글 태그 ${data.fixed_count}곡을 정상 복구했습니다!`, 3600);
+                        } else {
+                            this.showToast('깨진 한글 태그가 있는 곡이 없습니다 👍');
+                        }
+                    } else {
+                        this.showToast(data.error || '복구 중 오류가 발생했습니다.');
+                    }
+                } catch (e) {
+                    console.error('한글 인코딩 복구 오류:', e);
+                    this.showToast('인코딩 복구 중 오류가 발생했습니다.');
+                } finally {
+                    fixEncBtn.innerHTML = origHtml;
+                    fixEncBtn.disabled = false;
+                }
+            });
+        }
+
         // 보관함 완전 초기화
         document.getElementById('btn-reset-library').addEventListener('click', async () => {
             if (confirm('정말로 보관함의 모든 곡 정보를 초기화하시겠습니까?\n(알림: 실제 음악 파일은 디스크에서 삭제되지 않습니다)')) {

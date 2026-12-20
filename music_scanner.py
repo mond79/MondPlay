@@ -4,6 +4,7 @@ MP3, FLAC, M4A, WAV, OGG 파일을 스캔하고 메타데이터를 추출합니�
 """
 
 import os
+import re
 import io
 import hashlib
 from mutagen import File as MutagenFile
@@ -62,13 +63,56 @@ def scan_folder(folder_path):
     return music_files
 
 
+_HANGUL_RE = re.compile(r'[\uAC00-\uD7A3]')
+_EXT_LATIN_RE = re.compile(r'[\x80-\xff]')
+
+
+def fix_mojibake(text):
+    """
+    ID3v2 Latin-1 태그에 CP949(EUC-KR) 또는 UTF-8 바이트가 잘못 저장되어
+    '±ã½º', 'ºÐÈ«½Å'처럼 깨진 한글 문자열을 정상 한글로 자동 복원합니다.
+    유럽어 악센트(Beyoncé, Björk 등)는 오탐 없이 그대로 보존합니다.
+    """
+    if not text or not isinstance(text, str):
+        return text
+    if _HANGUL_RE.search(text) or not _EXT_LATIN_RE.search(text):
+        return text
+
+    try:
+        raw = text.encode('latin-1')
+    except UnicodeEncodeError:
+        return text
+
+    # 1. UTF-8 바이트가 Latin-1로 잘못 디코딩된 경우
+    try:
+        decoded_utf8 = raw.decode('utf-8')
+        if decoded_utf8 != text and (
+            _HANGUL_RE.search(decoded_utf8) or any(ord(c) > 0x2E80 for c in decoded_utf8)
+        ):
+            return decoded_utf8
+    except UnicodeDecodeError:
+        pass
+
+    # 2. CP949(EUC-KR) 바이트가 Latin-1로 잘못 디코딩된 경우
+    try:
+        decoded_cp949 = raw.decode('cp949')
+        if _HANGUL_RE.search(decoded_cp949):
+            return decoded_cp949
+    except UnicodeDecodeError:
+        pass
+
+    return text
+
+
 def _get_first(tag_value, default=''):
-    """태그 값에서 첫 번째 요소를 추출합니다."""
+    """태그 값에서 첫 번째 요소를 추출하고 깨진 한글 인코딩을 자동 보정합니다."""
     if tag_value is None:
         return default
     if isinstance(tag_value, list):
-        return str(tag_value[0]) if tag_value else default
-    return str(tag_value) if tag_value else default
+        val = str(tag_value[0]) if tag_value else default
+    else:
+        val = str(tag_value) if tag_value else default
+    return fix_mojibake(val)
 
 
 def _safe_int(value, default=0):
@@ -207,7 +251,7 @@ def _parse_mp3(file_path, audio, metadata):
     # 가사
     for key in tags.keys():
         if key.startswith('USLT'):
-            metadata['lyrics'] = str(tags[key])
+            metadata['lyrics'] = fix_mojibake(str(tags[key]))
             break
 
     return metadata
