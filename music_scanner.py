@@ -52,7 +52,7 @@ def scan_folder(folder_path):
                 pass
 
         for filename in files:
-            if filename in ignored_files:
+            if filename.startswith('.tmp_') or filename in ignored_files:
                 continue
 
             ext = os.path.splitext(filename)[1].lower()

@@ -47,6 +47,7 @@ const App = {
         this._bindMusicUpload();
         this._bindMobileConnect();
         this._bindLibraryHealth();
+        this._bindAutoWatcher();
 
         // 데이터 로딩
         await this._loadInitialData();
@@ -1247,6 +1248,132 @@ const App = {
             console.error('보관함 정리 오류:', err);
             this.showToast(err.message || '정리 중 오류가 발생했습니다');
             this._updateHealthFooter();
+        }
+    },
+
+    // ─── 실시간 폴더 자동 감시 (Auto-Watch) ───
+
+    _lastWatcherRevision: null,
+    _watcherPollTimer: null,
+
+    _bindAutoWatcher() {
+        const toggle = document.getElementById('auto-watch-toggle');
+        if (toggle) {
+            toggle.addEventListener('change', async () => {
+                const desired = toggle.checked;
+                try {
+                    const res = await fetch('/api/settings/auto-watch', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: desired })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        toggle.checked = !desired;
+                        this.showToast(data.error || '자동 감시 설정을 변경할 수 없습니다');
+                        return;
+                    }
+                    this.showToast(
+                        data.enabled
+                            ? '👀 실시간 폴더 자동 감시를 켰습니다'
+                            : '실시간 폴더 자동 감시를 껐습니다'
+                    );
+                    await this._pollWatcherStatus(true);
+                } catch (err) {
+                    toggle.checked = !desired;
+                    console.error('자동 감시 설정 오류:', err);
+                    this.showToast('설정 저장 중 오류가 발생했습니다');
+                }
+            });
+        }
+
+        // 초기 상태 동기화 + 6초 간격 경량 폴링 (탭이 보일 때만 동작)
+        this._pollWatcherStatus(true);
+        if (this._watcherPollTimer) clearInterval(this._watcherPollTimer);
+        this._watcherPollTimer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                this._pollWatcherStatus(false);
+            }
+        }, 6000);
+
+        // 파일 탐색기에서 곡을 복사하고 앱 창으로 돌아왔을 때 즉시 확인
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                this._pollWatcherStatus(false);
+            }
+        });
+    },
+
+    _updateAutoWatchBadge(status) {
+        const toggle = document.getElementById('auto-watch-toggle');
+        const badge = document.getElementById('auto-watch-status-badge');
+        if (toggle) {
+            toggle.checked = !!status.enabled;
+            toggle.disabled = status.is_local === false;
+            toggle.title = status.is_local === false ? 'PC(localhost)에서만 변경할 수 있습니다' : '';
+        }
+        if (badge) {
+            if (status.enabled) {
+                badge.classList.add('is-active');
+                const cnt = Number(status.watched_folders || 0);
+                badge.textContent = cnt > 0 ? `● 감시 중 · ${cnt}개 폴더` : '● 감시 중';
+            } else {
+                badge.classList.remove('is-active');
+                badge.textContent = '꺼짐';
+            }
+        }
+    },
+
+    async _pollWatcherStatus(isInitial = false) {
+        try {
+            const res = await fetch('/api/watcher/status');
+            if (!res.ok) return;
+            const status = await res.json();
+            this._updateAutoWatchBadge(status);
+
+            const rev = Number(status.revision || 0);
+            if (this._lastWatcherRevision === null || isInitial) {
+                this._lastWatcherRevision = rev;
+                return;
+            }
+
+            if (rev > this._lastWatcherRevision) {
+                this._lastWatcherRevision = rev;
+
+                // 보관함 데이터 즉시 동기화
+                await Promise.all([
+                    Library.loadSongs(),
+                    Library.loadAlbums(),
+                    Library.loadArtists(),
+                ]);
+                if ((Library.songs || []).length > 0) {
+                    document.getElementById('welcome-screen')?.classList.add('hidden');
+                }
+                this.refreshCurrentView();
+
+                // 건강 검진 창이 열려 있으면 함께 갱신
+                const healthOverlay = document.getElementById('library-health-overlay');
+                if (healthOverlay && !healthOverlay.classList.contains('hidden')) {
+                    this._loadLibraryHealth();
+                }
+
+                // 변경 요약 토스트 표시
+                const ev = status.last_event || {};
+                const addedCnt = Number(ev.added_count || 0);
+                const removedCnt = Number(ev.removed_count || 0);
+                if (addedCnt > 0 && removedCnt > 0) {
+                    this.showToast(`📂 폴더 자동 동기화: +${addedCnt}곡 추가, -${removedCnt}곡 정리`);
+                } else if (addedCnt > 0) {
+                    const preview = Array.isArray(ev.added) && ev.added.length
+                        ? ` (${ev.added.slice(0, 2).join(', ')}${addedCnt > 2 ? ' 외' : ''})`
+                        : '';
+                    this.showToast(`📂 새 곡 ${addedCnt}곡이 보관함에 자동 추가되었습니다${preview}`);
+                } else if (removedCnt > 0) {
+                    this.showToast(`📂 삭제된 파일 ${removedCnt}곡이 보관함에서 자동 정리되었습니다`);
+                }
+            }
+        } catch (_) {
+            // 서버 일시 중단·오프라인 시 조용히 무시
         }
     },
 

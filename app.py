@@ -6,6 +6,7 @@ Mond Play — Flask 메인 서버
 import os
 import re
 import io
+import time
 import json
 import base64
 import hashlib
@@ -36,6 +37,145 @@ scan_state = {
     'current_file': '',
     'scanned': 0
 }
+
+# ─── 실시간 폴더 자동 감시 상태 (Auto-Watch) ───
+_watch_lock = threading.Lock()
+_watch_thread = None
+_watch_state = {
+    'enabled': True,
+    'running': False,
+    'interval_sec': 5,
+    'watched_folders': 0,
+    'revision': 0,
+    'last_event': None,
+    'last_check_at': 0.0,
+}
+
+
+def _is_auto_watch_enabled():
+    """SQLite 설정에서 실시간 폴더 자동 감시 활성화 여부를 조회합니다. (기본값: 활성화)"""
+    return db.get_setting('auto_watch_enabled', '1') != '0'
+
+
+def _is_file_stable(file_path, settle_sec=0.5):
+    """복사·다운로드 중인 파일이 완전히 쓰여졌는지 크기·수정시각으로 확인합니다."""
+    try:
+        st1 = os.stat(file_path)
+        if st1.st_size <= 0:
+            return False
+        if settle_sec > 0:
+            time.sleep(settle_sec)
+        st2 = os.stat(file_path)
+        return st1.st_size == st2.st_size and st1.st_mtime_ns == st2.st_mtime_ns
+    except OSError:
+        return False
+
+
+def _run_watch_cycle(settle_sec=0.5):
+    """등록된 음악 폴더를 1회 점검해 새로 추가되거나 삭제된 음원을 DB에 자동 반영합니다."""
+    if scan_state['running']:
+        return {'added_count': 0, 'removed_count': 0, 'skipped': True}
+
+    if not _watch_lock.acquire(blocking=False):
+        return {'added_count': 0, 'removed_count': 0, 'skipped': True}
+
+    try:
+        enabled = _is_auto_watch_enabled()
+        _watch_state['enabled'] = enabled
+        if not enabled:
+            _watch_state['watched_folders'] = 0
+            return {'added_count': 0, 'removed_count': 0, 'skipped': True}
+
+        folders = [f['path'] for f in db.get_music_folders()]
+        # 실제 접근 가능한(마운트된) 폴더만 감시 → 외장하드 분리 시 기존 곡 오삭제 방지
+        mounted_folders = [os.path.normpath(f) for f in folders if f and os.path.isdir(f)]
+        _watch_state['watched_folders'] = len(mounted_folders)
+
+        if not mounted_folders:
+            _watch_state['last_check_at'] = time.time()
+            return {'added_count': 0, 'removed_count': 0}
+
+        disk_files_map = {}
+        for folder in mounted_folders:
+            for fp in scanner.scan_folder(folder):
+                norm_key = os.path.normcase(os.path.normpath(fp))
+                disk_files_map[norm_key] = fp
+
+        existing_songs = db.get_all_songs()
+        db_map = {}
+        for s in existing_songs:
+            fp = s.get('file_path') or ''
+            if fp:
+                db_map[os.path.normcase(os.path.normpath(fp))] = s
+
+        # 1. 새로 추가된 음악 파일 자동 스캔
+        added_titles = []
+        for norm_key, fp in disk_files_map.items():
+            if norm_key in db_map:
+                continue
+            if not _is_file_stable(fp, settle_sec=settle_sec):
+                continue
+            try:
+                metadata = scanner.extract_metadata(fp)
+                cover_path = scanner.save_cover_art(fp)
+                if cover_path:
+                    metadata['dominant_color'] = scanner.get_dominant_color(cover_path)
+                db.insert_song(metadata)
+                added_titles.append(metadata.get('title') or os.path.basename(fp))
+            except Exception as e:
+                print(f"[Auto-Watch] 신규 파일 추가 스킵 [{fp}]: {e}")
+
+        # 2. 마운트된 감시 폴더 내에서 실제 디스크에서 삭제된 곡 자동 정리
+        mounted_prefixes = [
+            os.path.normcase(os.path.normpath(f)).rstrip(os.sep) + os.sep
+            for f in mounted_folders
+        ]
+        removed_count = 0
+        for norm_key, s in db_map.items():
+            if norm_key in disk_files_map:
+                continue
+            if not any(norm_key.startswith(pref) for pref in mounted_prefixes):
+                continue
+            # .musicignore에 의해 제외된 현존 파일은 유지하고, 진짜 사라진 파일만 정리
+            if not os.path.isfile(s['file_path']):
+                db.delete_song(s['id'])
+                removed_count += 1
+
+        if added_titles or removed_count:
+            _watch_state['revision'] += 1
+            _watch_state['last_event'] = {
+                'added': added_titles[:5],
+                'added_count': len(added_titles),
+                'removed_count': removed_count,
+                'timestamp': time.time(),
+            }
+            print(f"[Auto-Watch] 자동 동기화 완료: +{len(added_titles)}곡 / -{removed_count}곡")
+
+        _watch_state['last_check_at'] = time.time()
+        return {'added_count': len(added_titles), 'removed_count': removed_count}
+    finally:
+        _watch_lock.release()
+
+
+def _watch_loop():
+    """백그라운드 데몬 스레드: 주기적으로 등록된 음악 폴더의 변경 사항을 감지합니다."""
+    _watch_state['running'] = True
+    while True:
+        try:
+            _run_watch_cycle(settle_sec=0.5)
+        except Exception as e:
+            print(f"[Auto-Watch] 감시 주기 오류: {e}")
+        time.sleep(_watch_state['interval_sec'])
+
+
+def start_folder_watcher():
+    """백그라운드 폴더 자동 감시 스레드를 중복 없이 1회 시작합니다."""
+    global _watch_thread
+    if _watch_thread is not None and _watch_thread.is_alive():
+        return
+    _watch_state['enabled'] = _is_auto_watch_enabled()
+    _watch_thread = threading.Thread(target=_watch_loop, name='MondPlayFolderWatcher', daemon=True)
+    _watch_thread.start()
 
 app = Flask(
     __name__,
@@ -815,6 +955,40 @@ def api_scan_status():
     return jsonify(scan_state)
 
 
+@app.route('/api/watcher/status')
+def api_watcher_status():
+    """실시간 폴더 자동 감시 상태 및 최근 변경 리비전 반환"""
+    if not app.testing:
+        start_folder_watcher()
+    enabled = _is_auto_watch_enabled()
+    _watch_state['enabled'] = enabled
+    return jsonify({
+        'enabled': enabled,
+        'running': _watch_state['running'],
+        'interval_sec': _watch_state['interval_sec'],
+        'watched_folders': _watch_state['watched_folders'],
+        'revision': _watch_state['revision'],
+        'last_event': _watch_state['last_event'],
+        'is_local': _is_local_request(),
+    })
+
+
+@app.route('/api/settings/auto-watch', methods=['PUT'])
+def api_set_auto_watch():
+    """실시간 폴더 자동 감시 ON/OFF 설정 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled', True))
+    db.set_setting('auto_watch_enabled', '1' if enabled else '0')
+    _watch_state['enabled'] = enabled
+    if enabled and not app.testing:
+        start_folder_watcher()
+    return jsonify({'success': True, 'enabled': enabled})
+
+
 # ─── 설정 API ───
 
 @app.route('/api/settings/folders')
@@ -1458,4 +1632,5 @@ if __name__ == '__main__':
         print(f"  📱 네트워크: http://{local_ip}:5000  (같은 Wi-Fi의 폰/태블릿에서 접속)")
     else:
         print("  🛠️  디버그 모드 활성화 (보안상 127.0.0.1 로컬 전용으로 바인딩)")
+    start_folder_watcher()
     app.run(debug=debug_mode, host=run_host, port=5000)

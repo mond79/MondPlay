@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=52">
+    <link rel="stylesheet" href="/static/css/style.css?v=53">
     <link rel="stylesheet" href="/static/css/player.css?v=28">
     <link rel="stylesheet" href="/static/css/dialog.css?v=27">
     <link rel="stylesheet" href="/static/css/context-menu.css?v=27">
@@ -983,6 +983,20 @@
                         보관함 건강 검진 (중복곡 · 유령곡 · 누락 태그)
                     </button>
 
+                    <div class="auto-watch-row">
+                        <div class="auto-watch-info">
+                            <div class="auto-watch-title-line">
+                                <span>실시간 폴더 자동 감시</span>
+                                <span id="auto-watch-status-badge" class="auto-watch-badge">확인 중</span>
+                            </div>
+                            <div class="auto-watch-desc">등록된 폴더에 새 곡을 넣거나 지우면 수동 스캔 없이 자동 반영됩니다</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="auto-watch-toggle" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+
                     <!-- 스캔 진행률 표시 영역 (기본 숨김) -->
                     <div id="scan-progress-container" style="display: none; margin-top: 16px; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
                         <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: var(--text-sec);">
@@ -1492,7 +1506,7 @@
     <script src="/static/js/mini-player.js?v=38"></script>
     <script src="/static/js/stats.js?v=34"></script>
     <script src="/static/js/visualizer.js?v=35"></script>
-    <script src="/static/js/app.js?v=43"></script>
+    <script src="/static/js/app.js?v=44"></script>
     <script src="/static/js/wrapped.js?v=29"></script>
     
     <!-- PWA Service Worker Registration -->

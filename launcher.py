@@ -69,6 +69,7 @@ def main():
         primary_ip = local_ips[0] if local_ips else '127.0.0.1'
         print(f"[Mond Play] 서버 시작 — http://localhost:{port}")
         print(f"[Mond Play] 모바일 접속 — http://{primary_ip}:{port} (같은 Wi-Fi)")
+        flask_app.start_folder_watcher()
         flask_app.app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
     except Exception as e:
         print(f"[Mond Play] 오류 발생: {e}")
