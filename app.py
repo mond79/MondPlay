@@ -40,6 +40,12 @@ CORS(app)
 
 @app.after_request
 def add_header(response):
+    # 앨범 커버는 브라우저 캐시를 허용해 곡 전환 시 즉시 표시 (수정 시 ?t= 타임스탬프로 갱신)
+    if request.path.startswith('/api/songs/') and request.path.endswith('/cover'):
+        response.cache_control.public = True
+        response.cache_control.max_age = 300
+        return response
+
     if request.path.startswith('/api/') or request.path.startswith('/static/') or request.path in ('/', '/service-worker.js', '/manifest.json'):
         response.cache_control.no_store = True
         response.cache_control.no_cache = True
@@ -130,6 +136,7 @@ def api_update_song(song_id):
             img = Image.open(io.BytesIO(image_data)).convert('RGB')
             img.thumbnail((500, 500), Image.Resampling.LANCZOS)
             img.save(cover_path, 'JPEG', quality=92)
+            scanner.invalidate_cover_cache(song['file_path'])
 
             data['dominant_color'] = scanner.get_dominant_color(cover_path)
         except Exception as e:
@@ -345,6 +352,7 @@ def api_update_cover(song_id):
     img = img.convert('RGB')
     img.thumbnail((500, 500), Image.Resampling.LANCZOS)
     img.save(cover_path, 'JPEG', quality=90)
+    scanner.invalidate_cover_cache(song['file_path'])
 
     # 색상 재추출
     new_color = scanner.get_dominant_color(cover_path)

@@ -345,22 +345,34 @@ def extract_cover_art(file_path):
     return None
 
 
+_no_cover_cache = set()
+
+
+def invalidate_cover_cache(file_path):
+    """커버가 새로 저장되었을 때 커버 없음 캐시에서 제거합니다."""
+    _no_cover_cache.discard(file_path)
+
+
 def save_cover_art(file_path, cover_data=None):
     """앨범 커버를 파일로 저장합니다. 경로를 반환합니다."""
     ensure_cover_dir()
-
-    if cover_data is None:
-        cover_data = extract_cover_art(file_path)
-
-    if cover_data is None:
-        return None
 
     # 파일 경로를 해시하여 고유 파일명 생성
     path_hash = hashlib.md5(file_path.encode('utf-8')).hexdigest()[:16]
     cover_path = os.path.join(COVER_DIR, f'{path_hash}.jpg')
 
-    if os.path.exists(cover_path):
-        return cover_path
+    # 이미 캐시된 커버 파일이 있으면 MP3/FLAC을 다시 열지 않고 즉시 반환
+    if cover_data is None:
+        if os.path.exists(cover_path):
+            return cover_path
+        if file_path in _no_cover_cache:
+            return None
+        cover_data = extract_cover_art(file_path)
+        if cover_data is None:
+            _no_cover_cache.add(file_path)
+            return None
+    else:
+        _no_cover_cache.discard(file_path)
 
     try:
         img = Image.open(io.BytesIO(cover_data))

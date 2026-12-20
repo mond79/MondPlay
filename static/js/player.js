@@ -186,6 +186,9 @@ const Player = {
         document.getElementById('btn-queue').addEventListener('click', () => {
             const panel = document.getElementById('queue-panel');
             panel.classList.toggle('hidden');
+            if (!panel.classList.contains('hidden')) {
+                this._updateQueuePanel();
+            }
         });
         document.getElementById('btn-close-queue').addEventListener('click', () => {
             document.getElementById('queue-panel').classList.add('hidden');
@@ -441,6 +444,10 @@ const Player = {
                     e.preventDefault();
                     this.setVolume(this.volume - 0.05);
                     break;
+                case 'KeyF':        // F: 시네마틱 풀스크린 감상 모드 토글
+                    if (hasModifier) return;
+                    if (window.Visualizer) Visualizer.toggle();
+                    break;
                 case 'KeyM':        // M: 음소거
                     if (hasModifier) return;
                     this.toggleMute();
@@ -549,7 +556,20 @@ const Player = {
             this._crossfadeInTimer = null;
         }
 
-        // 오디오 소스 설정
+        // UI 먼저 즉시 업데이트 (오디오 버퍼링을 기다리지 않고 커버·제목·풀스크린 즉시 전환)
+        this._updateNowPlaying(song);
+        this._updateQueuePanel();
+        Library.highlightPlaying(song.id);
+
+        // 동적 색상 변경
+        if (song.dominant_color) {
+            ColorTheme.setColor(song.dominant_color);
+        }
+
+        // OS 미디어 세션 메타데이터 업데이트
+        this._updateMediaSession(song);
+
+        // 오디오 소스 설정 및 재생
         this.audio.src = `/api/songs/${song.id}/stream`;
         this.audio.playbackRate = this.playbackRate;
         this.audio.volume = shouldFadeIn ? 0 : this.volume;
@@ -567,21 +587,8 @@ const Player = {
             this.audio.volume = this.volume;
         }
 
-        // UI 업데이트
-        this._updateNowPlaying(song);
-        this._updateQueuePanel();
-        Library.highlightPlaying(song.id);
-
         // 재생 횟수 증가
         fetch(`/api/songs/${song.id}/play`, { method: 'POST' });
-
-        // 동적 색상 변경
-        if (song.dominant_color) {
-            ColorTheme.setColor(song.dominant_color);
-        }
-
-        // OS 미디어 세션 메타데이터 업데이트
-        this._updateMediaSession(song);
 
         // 미니 플레이어 즉시 동기화
         if (window.MiniPlayer && MiniPlayer.pipWindow) {
@@ -601,6 +608,7 @@ const Player = {
             });
         } else {
             // Soft Play: 볼륨 0에서 시작하여 0.3초 동안 서서히 올림
+            if (window.Equalizer) Equalizer.resume();
             this.audio.volume = 0;
             this.audio.play();
             this._softFade('in');
@@ -765,6 +773,10 @@ const Player = {
             this.shufflePos = -1;
         }
         this._updateQueuePanel();
+        if (window.Visualizer && Visualizer.isActive) {
+            Visualizer.syncControls();
+            Visualizer.syncQueue();
+        }
     },
 
     // Fisher-Yates 셔플로 현재 곡 및 '임의 재생 동안에 건너뛰기' 곡 제외한 순서 섞기
@@ -790,6 +802,9 @@ const Player = {
         this.repeatMode = modes[(currentIdx + 1) % modes.length];
         localStorage.setItem('mp-repeat', this.repeatMode);
         this._updateRepeatUI();
+        if (window.Visualizer && Visualizer.isActive) {
+            Visualizer.syncControls();
+        }
     },
 
     toggleMute() {
@@ -898,9 +913,9 @@ const Player = {
         title.textContent = song.title || '알 수 없는 곡';
         artist.textContent = song.artist || '알 수 없는 아티스트';
 
-        // 커버
+        // 커버 (onload/onerror를 src 설정 전에 등록해 캐시 히트 시 누락 방지)
+        const coverUrl = `/api/songs/${song.id}/cover`;
         cover.crossOrigin = "Anonymous";
-        cover.src = `/api/songs/${song.id}/cover`;
         cover.onload = () => {
             cover.classList.add('visible');
             noCover.style.display = 'none';
@@ -920,15 +935,20 @@ const Player = {
             noCover.style.display = 'flex';
             if (window.ColorTheme) ColorTheme.reset();
         };
+        cover.src = coverUrl;
+        if (cover.complete && cover.naturalWidth > 0) {
+            cover.classList.add('visible');
+            noCover.style.display = 'none';
+        }
 
         // 좋아요
         likeBtn.classList.toggle('liked', !!song.liked);
         const svg = likeBtn.querySelector('svg');
         svg.setAttribute('fill', song.liked ? 'var(--accent)' : 'none');
 
-        // 비주얼라이저 연동
+        // 비주얼라이저 연동 (song 객체 직접 전달)
         if (window.Visualizer && Visualizer.isActive) {
-            Visualizer._updateBackground();
+            Visualizer._updateBackground(song);
         }
 
         // 가사 패널 업데이트
@@ -1150,13 +1170,19 @@ const Player = {
     },
 
     _updateQueuePanel() {
-        const currentEl = document.getElementById('queue-current');
-        const listEl = document.getElementById('queue-list');
-
         // 셔플 모드에서 shuffleOrder가 아직 안 만들어졌으면 생성
         if (this.isShuffle && this.shuffleOrder.length === 0 && this.queue.length > 1) {
             this._buildShuffleOrder();
         }
+
+        // 사이드 큐 패널이 닫혀 있으면 불필요한 50개 커버 DOM 생성/요청 스킵
+        const panelEl = document.getElementById('queue-panel');
+        if (panelEl && panelEl.classList.contains('hidden')) {
+            return;
+        }
+
+        const currentEl = document.getElementById('queue-current');
+        const listEl = document.getElementById('queue-list');
 
         // 현재 재생 중
         const song = this.currentSong();
@@ -1189,7 +1215,7 @@ const Player = {
     _renderQueueItem(song, isCurrent, index) {
         return `
             <div class="queue-item ${isCurrent ? 'current' : ''}" data-id="${song.id}" data-index="${index}" ${!isCurrent ? 'draggable="true"' : ''}>
-                <img src="/api/songs/${song.id}/cover" alt="" onerror="this.style.display='none'">
+                <img src="/api/songs/${song.id}/cover" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">
                 <div class="queue-item-info">
                     <div class="queue-item-title">${this._escapeHtml(song.title)}</div>
                     <div class="queue-item-artist">${this._escapeHtml(song.artist)}</div>
@@ -1297,6 +1323,10 @@ const Player = {
 
         // 리스트 아이템도 업데이트
         Library.updateSongLike(songId, data.liked);
+
+        if (window.Visualizer && Visualizer.isActive) {
+            Visualizer.syncControls();
+        }
     },
 
     // ─── 프로그래스 바 드래그 (마우스 + 터치 통합) ───

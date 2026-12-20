@@ -10,6 +10,22 @@ const App = {
     toastTimer: null,
 
     async init() {
+        // 최상위 const 모듈들을 window에 명시적으로 등록 (window.Equalizer / window.Visualizer 등 참조 호환)
+        Object.assign(window, {
+            App,
+            Player,
+            Library,
+            Equalizer,
+            Visualizer,
+            ColorTheme,
+            MiniPlayer,
+            SongInfo,
+            Playlist,
+            ContextMenu,
+            Stats,
+            ...(typeof Wrapped !== 'undefined' ? { Wrapped } : {})
+        });
+
         // 앱 컨테이너를 처음엔 숨겨두고 준비 완료 후 부드럽게 페이드인
         const appEl = document.getElementById('app');
         appEl.style.opacity = '0';

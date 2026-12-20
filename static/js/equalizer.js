@@ -96,9 +96,12 @@ const Equalizer = {
                 return filter;
             });
 
-            // AnalyserNode 생성
+            // AnalyserNode 생성 (낮은 볼륨에서도 비트 반응이 또렷하도록 dB 범위와 스무딩 최적화)
             this.analyser = this.audioCtx.createAnalyser();
             this.analyser.fftSize = 256;
+            this.analyser.minDecibels = -85;
+            this.analyser.maxDecibels = -18;
+            this.analyser.smoothingTimeConstant = 0.62;
 
             // DynamicsCompressor (볼륨 노멀라이제이션)
             this.compressor = this.audioCtx.createDynamicsCompressor();
