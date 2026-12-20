@@ -36,13 +36,16 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 |------|------|
 | 🎬 **Apple Music 스타일 시네마틱 풀스크린 (`F`)** | 대형 앨범 커버·실시간 LRC 가사·대기열·**60fps 동적 스펙트럼 비주얼라이저** 3모드 통합 + 풀스크린 내 원클릭 가사 자동 검색 |
 | 🎤 **LRC 싱크 가사 & 미세조정** | GPU 가속 블러 포커스·탄성 스크롤 애니메이션, 가사 줄 클릭 구간 이동, 곡별 `±0.1s / ±0.5s` 싱크 오프셋 저장 및 DB 영구 캐싱 |
-| 🎨 **Dynamic Color Extraction** | 재생 중인 앨범 커버의 핵심 색상을 실시간 추출해 앱 전체 배경·강조색·스펙트럼 테마에 동적 반영 |
+| 🎨 **3종 화면 테마 & 포인트 컬러 6종** | **다크(기본) · OLED 퓨어 블랙 · 라이트 모드** 실시간 전환 + 앨범 커버 자동 연동 또는 고정 포인트 컬러 5종 선택 (라이트 모드 자동 대비 보정, 깜빡임 방지 선적용) |
+| ✨ **아티스트 프로필 사진 자동 매칭** | iTunes 공식 영문명 매핑 + Deezer 1000×1000 프로필 API 연동으로 개별 자동 매칭 및 사진 없는 아티스트 일괄 채우기 지원 (수동 업로드 사진은 그대로 보존) |
 | 📺 **독립형 미니 플레이어 (PiP API)** | Document Picture-in-Picture 신기술로 브라우저 밖 모니터 구석에 독립 미니 플레이어 상주 |
 
 ### 🗂️ 스마트 라이브러리 & 로컬 음원 관리
 | 기능 | 설명 |
 |------|------|
 | 📎 **드래그 앤 드롭 & 무선 파일 첨부** | PC 창 어디든 음악 파일을 끌어다 놓거나 모바일 파일 앱에서 무선 업로드 (SHA-256 중복 방지, `.musicignore` 자동 복원) |
+| 👀 **음악 폴더 실시간 자동 감시 (Auto-Watch)** | 등록된 폴더에 새 곡을 넣거나 지우면 수동 스캔 없이 몇 초 만에 자동 반영 (외장 드라이브 분리 시 기존 곡 보호, PC·모바일 자동 동기화, 설정 ON/OFF) |
+| 🩺 **보관함 건강 검진 & 원클릭 정리** | 파일 내용(SHA-256) 및 제목·아티스트 기반 **중복곡(고음질 유지 추천)**, 사라진 **유령곡**, **커버·태그 누락 곡**을 진단해 원본 파일 삭제 없이 안전하게 정리 |
 | 🔤 **깨진 한글 태그 자동 보정 & 일괄 복구** | 구형 국산 MP3의 `CP949/Latin-1` 깨짐(`ºÐÈ«½Å` → `분홍신`)을 스캔·업로드 시 자동 복원 + 설정에서 기존 보관함 원클릭 UTF-8 일괄 변환 |
 | ✨ **원클릭 iTunes 고화질 커버 & 태그 매칭** | 600×600 공식 앨범 커버와 앨범명·장르·연도·트랙 번호를 자동 검색 (**미리보기 + 원래 정보 되돌리기** 안전장치 지원) |
 | 🔍 **한글 초성 & 가사 본문 스마트 검색** | `ㄹㅅㄹㅍ`(르세라핌) 같은 초성 검색과 가사 한 구절만 입력해도 곡을 찾아주는 통합 검색 |
@@ -56,6 +59,7 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 | 📷 **같은 Wi-Fi QR 코드 원클릭 접속** | PC 사이드바/설정에서 로컬 IP 자동 감지 오프라인 QR 코드 표시 — 폰·아이패드 카메라로 찍어 즉시 접속 |
 | 📊 **청취 통계 대시보드 & 연말 결산 (Wrapped)** | 순수 CSS 차트(탑 아티스트·베스트 트랙·장르 도넛·최근 7일 활동) 및 Spotify Wrapped 스타일 스토리 리캡 |
 | ⌨️ **OS 미디어 세션 & 글로벌 단축키** | 키보드 물리 미디어 키 연동 및 `Space`, `←/→`, `Shift+←/→`, `↑/↓`, `M`, `R`, `S`, `F`, `Ctrl+F`, `?` 단축키 |
+| 🔒 **로컬·LAN 보안 설계** | 동일 출처(Same-Origin)/CSRF 차단, PC 파일 탐색·초기화 API `localhost` 격리, SQL 컬럼 화이트리스트, 오디오 확장자·이미지 업로드 검증 및 Stored XSS 방어 |
 | 💿 **Windows 설치 패키지 지원** | `PyInstaller` + `Inno Setup` 기반 exe 패키징 및 `%APPDATA%\MondPlay` 사용자 데이터 안전 격리 |
 
 ---
@@ -63,11 +67,12 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 ## 🛠️ 기술 스택
 
 **Backend**
-- `Python 3.11+` + `Flask 3.0` + `Flask-CORS`
-- `SQLite3` (WAL 모드) — 라이브러리·플레이리스트·아티스트 Bio·통계 관리
+- `Python 3.11+` + `Flask 3.0` (Same-Origin/CSRF 방어, 로컬 관리 API 격리, 경량 폴더 자동 감시 스레드)
+- `SQLite3` (WAL 모드) — 라이브러리·플레이리스트·아티스트 Bio·통계·설정 관리
 - `Mutagen` — MP3/FLAC/M4A/WAV/OGG 메타데이터 읽기/쓰기 및 CP949 자동 복구
-- `Pillow` & `ColorThief` — 앨범 아트 리사이징 캐싱 및 대표 색상 추출
+- `Pillow` & `ColorThief` — 앨범 아트·아티스트 프로필 검증/리사이징 캐싱 및 대표 색상 추출
 - `qrcode` — 오프라인 로컬 네트워크 접속용 QR 코드 즉시 생성
+- 무료 오픈 API 연동 — `lrclib.net`(싱크 가사), `iTunes Search API`(600×600 커버·태그), `Deezer Artist API`(1000×1000 아티스트 프로필)
 
 **Frontend**
 - Vanilla `JavaScript` (ES6+) — 12개 기능 모듈로 깔끔하게 분리
@@ -125,7 +130,7 @@ python launcher.py
 
 ```
 MusicPlay/
-├── app.py                  # Flask 서버, REST API, iTunes 매칭, 파일 업로드, QR 생성
+├── app.py                  # Flask 서버, REST API, 자동 감시, 건강 검진, iTunes/Deezer 매칭, 업로드, QR 생성
 ├── database.py             # SQLite3 DB 관리, 한글 초성/가사 스마트 검색
 ├── music_scanner.py        # 음원 스캐너, CP949/Latin-1 한글 자동 복원, 커버 캐시
 ├── tag_writer.py           # Mutagen 기반 실제 오디오 파일 태그·커버 쓰기 엔진
@@ -144,13 +149,13 @@ MusicPlay/
 │   │   ├── dialog.css          # 모달 다이얼로그 스타일
 │   │   └── context-menu.css    # 우클릭 메뉴 스타일
 │   └── js/
-│       ├── app.js          # 앱 초기화, 전역 모듈 등록, 드래그 앤 드롭 업로드, QR 연결 모달
+│       ├── app.js          # 앱 초기화, 드래그 앤 드롭 업로드, QR 연결, 건강 검진, 자동 감시, 테마 설정
 │       ├── player.js       # 재생 엔진 (크로스페이드, LRC 싱크, 곡별 옵션, 터치/스와이프, 단축키)
-│       ├── library.js      # 노래·앨범·아티스트 뷰, 다중 선택, Lazy Load
+│       ├── library.js      # 노래·앨범·아티스트 뷰, 아티스트 프로필 자동 매칭, 다중 선택, Lazy Load
 │       ├── equalizer.js    # Web Audio API 10밴드 EQ(21 프리셋), 노멀라이저, 곡별 GainNode
 │       ├── visualizer.js   # Apple Music 스타일 시네마틱 풀스크린(가사·60fps 스펙트럼·대기열)
 │       ├── mini-player.js  # Document PiP 독립 미니 플레이어
-│       ├── color-theme.js  # 앨범 커버 동적 컬러 테마 엔진
+│       ├── color-theme.js  # 3종 화면 테마(다크/OLED/라이트) & 포인트 컬러·동적 커버 추출 엔진
 │       ├── playlist.js     # 플레이리스트 CRUD 및 드래그 정렬
 │       ├── song-info.js    # 6탭 노래 정보 편집기 + iTunes 자동 매칭 미리보기/되돌리기
 │       ├── stats.js        # 청취 통계 대시보드
@@ -159,7 +164,7 @@ MusicPlay/
 ├── templates/
 │   └── index.html          # 단일 페이지 앱 (SPA)
 ├── data/                   # SQLite DB, 커버 캐시, 아티스트 이미지, uploads/ (자동 생성)
-└── WHITEPAPER.md           # 프로젝트 개발 백서 (1차~17차 진화 및 트러블슈팅 기록)
+└── WHITEPAPER.md           # 프로젝트 개발 백서 (1차~21차 진화 및 트러블슈팅 기록)
 ```
 
 ---
@@ -178,7 +183,7 @@ MusicPlay/
 
 ## 📜 개발 백서
 
-이 프로젝트의 기획 배경, 1차부터 17차까지의 진화 과정, 그리고 AudioContext 보안 샌드박스 우회·60fps 캔버스 최적화·ES6 `const` 전역 참조 함정·CP949 한글 태그 복구까지 실제로 부딪힌 기술적 도전과 해결 과정을 상세히 기록한 문서입니다.
+이 프로젝트의 기획 배경, 1차부터 21차까지의 진화 과정, 그리고 AudioContext 보안 샌드박스 우회·60fps 캔버스 최적화·ES6 `const` 전역 참조 함정·CP949 한글 태그 복구·오픈소스 공개 전 자체 보안 감사까지 실제로 부딪힌 기술적 도전과 해결 과정을 상세히 기록한 문서입니다.
 
 👉 [WHITEPAPER.md](./WHITEPAPER.md) 에서 확인하세요.
 
