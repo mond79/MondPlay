@@ -44,6 +44,7 @@ const App = {
         this._bindNavigation();
         this._bindSettings();
         this._bindSearch();
+        this._bindMusicUpload();
 
         // 데이터 로딩
         await this._loadInitialData();
@@ -516,6 +517,338 @@ const App = {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             라이브러리 다시 스캔
         `;
+    },
+
+    // ─── 루나 스타일 음악 파일 첨부 & 드래그 앤 드롭 ───
+
+    _bindMusicUpload() {
+        this._pendingUploadFiles = [];
+        this._isUploadingMusic = false;
+        this._dragDepth = 0;
+
+        const fileInput = document.getElementById('music-upload-input');
+        const overlay = document.getElementById('upload-music-overlay');
+        const dropzone = document.getElementById('upload-modal-dropzone');
+        const globalDropOverlay = document.getElementById('music-drop-overlay');
+        if (!fileInput || !overlay) return;
+
+        const openPicker = () => {
+            if (this._isUploadingMusic) return;
+            fileInput.click();
+        };
+
+        // 1. 상단바 / 환영화면 / 설정 모달 첨부 버튼
+        document.getElementById('btn-upload-music')?.addEventListener('click', () => {
+            this._openUploadModal();
+        });
+        document.getElementById('btn-upload-music-welcome')?.addEventListener('click', () => {
+            this._openUploadModal(true);
+        });
+        document.getElementById('btn-upload-music-settings')?.addEventListener('click', () => {
+            document.getElementById('settings-overlay')?.classList.add('hidden');
+            this._openUploadModal(true);
+        });
+
+        // 2. 모달 내부 버튼 및 드롭존
+        document.getElementById('btn-close-upload-modal')?.addEventListener('click', () => this._closeUploadModal());
+        document.getElementById('btn-cancel-upload-modal')?.addEventListener('click', () => this._closeUploadModal());
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) this._closeUploadModal();
+        });
+        document.getElementById('btn-add-more-music')?.addEventListener('click', openPicker);
+        document.getElementById('btn-clear-upload-files')?.addEventListener('click', () => {
+            if (this._isUploadingMusic) return;
+            this._pendingUploadFiles = [];
+            this._renderUploadFileList();
+        });
+        document.getElementById('btn-confirm-upload-music')?.addEventListener('click', () => this._submitUploadFiles());
+
+        dropzone?.addEventListener('click', openPicker);
+        dropzone?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openPicker();
+            }
+        });
+        dropzone?.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('drag-over');
+        });
+        dropzone?.addEventListener('dragleave', () => {
+            dropzone.classList.remove('drag-over');
+        });
+        dropzone?.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this._dragDepth = 0;
+            globalDropOverlay?.classList.add('hidden');
+            dropzone.classList.remove('drag-over');
+            if (e.dataTransfer?.files?.length) {
+                this._addPendingUploadFiles(e.dataTransfer.files);
+            }
+        });
+
+        // 3. 파일 선택 완료 처리 (Array.from 사전 스냅샷 후 input 초기화)
+        fileInput.addEventListener('change', () => {
+            const picked = Array.from(fileInput.files || []);
+            fileInput.value = '';
+            if (picked.length > 0) {
+                this._addPendingUploadFiles(picked);
+                overlay.classList.remove('hidden');
+            }
+        });
+
+        // 4. 앱 전역 드래그 앤 드롭 (외부 파일 드래그만 반응, 내부 곡 순서 드래그와 충돌 없음)
+        const hasDraggedFiles = (e) => {
+            const types = e.dataTransfer?.types;
+            return Boolean(types && Array.from(types).includes('Files'));
+        };
+
+        window.addEventListener('dragenter', (e) => {
+            if (!hasDraggedFiles(e) || this._isUploadingMusic) return;
+            e.preventDefault();
+            this._dragDepth += 1;
+            if (overlay.classList.contains('hidden')) {
+                globalDropOverlay?.classList.remove('hidden');
+            }
+        });
+        window.addEventListener('dragover', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+        });
+        window.addEventListener('dragleave', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            this._dragDepth = Math.max(0, this._dragDepth - 1);
+            if (this._dragDepth === 0) {
+                globalDropOverlay?.classList.add('hidden');
+            }
+        });
+        window.addEventListener('drop', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            this._dragDepth = 0;
+            globalDropOverlay?.classList.add('hidden');
+            if (this._isUploadingMusic) return;
+            const dropped = Array.from(e.dataTransfer?.files || []);
+            if (dropped.length > 0) {
+                this._addPendingUploadFiles(dropped);
+                overlay.classList.remove('hidden');
+            }
+        });
+
+        // Esc로 모달 닫기
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+                this._closeUploadModal();
+            }
+        });
+    },
+
+    _openUploadModal(triggerPickerImmediately = false) {
+        const overlay = document.getElementById('upload-music-overlay');
+        if (!overlay) return;
+        overlay.classList.remove('hidden');
+        this._renderUploadFileList();
+        if (triggerPickerImmediately && this._pendingUploadFiles.length === 0) {
+            document.getElementById('music-upload-input')?.click();
+        }
+    },
+
+    _closeUploadModal() {
+        if (this._isUploadingMusic) {
+            this.showToast('업로드가 진행 중입니다. 잠시만 기다려주세요.');
+            return;
+        }
+        document.getElementById('upload-music-overlay')?.classList.add('hidden');
+    },
+
+    _formatUploadBytes(bytes) {
+        if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    },
+
+    _addPendingUploadFiles(fileList) {
+        const allowedExts = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wav', '.ogg']);
+        const files = Array.from(fileList || []);
+        let added = 0;
+        let rejected = 0;
+
+        for (const file of files) {
+            const dotIdx = file.name.lastIndexOf('.');
+            const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+            if (!allowedExts.has(ext)) {
+                rejected += 1;
+                continue;
+            }
+            const dup = this._pendingUploadFiles.some(
+                f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified
+            );
+            if (!dup) {
+                this._pendingUploadFiles.push(file);
+                added += 1;
+            }
+        }
+
+        if (rejected > 0) {
+            this.showToast(`지원하지 않는 파일 ${rejected}개는 제외되었습니다 (MP3·FLAC·M4A·WAV·OGG 지원)`);
+        } else if (added > 0) {
+            this.showToast(`${added}곡이 첨부 대기 목록에 추가되었습니다`);
+        }
+        this._renderUploadFileList();
+    },
+
+    _renderUploadFileList() {
+        const listEl = document.getElementById('upload-file-list');
+        const summaryEl = document.getElementById('upload-file-summary');
+        const clearBtn = document.getElementById('btn-clear-upload-files');
+        const confirmBtn = document.getElementById('btn-confirm-upload-music');
+        if (!listEl || !summaryEl || !confirmBtn) return;
+
+        listEl.replaceChildren();
+        const files = this._pendingUploadFiles || [];
+        const totalBytes = files.reduce((acc, f) => acc + (f.size || 0), 0);
+
+        if (files.length === 0) {
+            summaryEl.textContent = '첨부된 파일 없음';
+            clearBtn?.classList.add('hidden');
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = '보관함에 추가';
+            return;
+        }
+
+        summaryEl.textContent = `첨부 대기: ${files.length}곡 (${this._formatUploadBytes(totalBytes)})`;
+        clearBtn?.classList.remove('hidden');
+        confirmBtn.disabled = this._isUploadingMusic;
+        confirmBtn.textContent = `보관함에 추가 (${files.length}곡)`;
+
+        files.forEach((file, idx) => {
+            const chip = document.createElement('div');
+            chip.className = 'upload-file-chip';
+
+            const dotIdx = file.name.lastIndexOf('.');
+            const extLabel = dotIdx >= 0 ? file.name.slice(dotIdx + 1).toUpperCase() : 'AUDIO';
+
+            const badge = document.createElement('span');
+            badge.className = 'upload-file-ext';
+            badge.textContent = extLabel;
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'upload-file-name';
+            nameSpan.textContent = file.name;
+            nameSpan.title = file.name;
+
+            const sizeSpan = document.createElement('span');
+            sizeSpan.className = 'upload-file-size';
+            sizeSpan.textContent = this._formatUploadBytes(file.size);
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'upload-file-remove';
+            removeBtn.title = '목록에서 제거';
+            removeBtn.textContent = '×';
+            removeBtn.disabled = this._isUploadingMusic;
+            removeBtn.addEventListener('click', () => {
+                if (this._isUploadingMusic) return;
+                this._pendingUploadFiles.splice(idx, 1);
+                this._renderUploadFileList();
+            });
+
+            chip.append(badge, nameSpan, sizeSpan, removeBtn);
+            listEl.appendChild(chip);
+        });
+    },
+
+    async _submitUploadFiles() {
+        if (this._isUploadingMusic || !this._pendingUploadFiles.length) return;
+
+        const progressBox = document.getElementById('upload-progress-box');
+        const progressLabel = document.getElementById('upload-progress-label');
+        const progressPct = document.getElementById('upload-progress-pct');
+        const progressFill = document.getElementById('upload-progress-fill');
+        const confirmBtn = document.getElementById('btn-confirm-upload-music');
+        const addMoreBtn = document.getElementById('btn-add-more-music');
+        const cancelBtn = document.getElementById('btn-cancel-upload-modal');
+
+        this._isUploadingMusic = true;
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (addMoreBtn) addMoreBtn.disabled = true;
+        if (cancelBtn) cancelBtn.disabled = true;
+        progressBox?.classList.remove('hidden');
+        if (progressLabel) progressLabel.textContent = `파일 전송 중 (${this._pendingUploadFiles.length}곡)...`;
+        if (progressPct) progressPct.textContent = '0%';
+        if (progressFill) progressFill.style.width = '0%';
+        this._renderUploadFileList();
+
+        const formData = new FormData();
+        for (const file of this._pendingUploadFiles) {
+            formData.append('files', file, file.name);
+        }
+
+        try {
+            const data = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', '/api/upload-songs');
+                xhr.upload.onprogress = (evt) => {
+                    if (!evt.lengthComputable) return;
+                    const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+                    if (progressPct) progressPct.textContent = `${pct}%`;
+                    if (progressFill) progressFill.style.width = `${pct}%`;
+                    if (pct >= 99 && progressLabel) {
+                        progressLabel.textContent = '메타데이터 및 앨범 커버 추출 중...';
+                    }
+                };
+                xhr.onload = () => {
+                    try {
+                        const parsed = JSON.parse(xhr.responseText || '{}');
+                        if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+                        else reject(new Error(parsed.error || `업로드 실패 (${xhr.status})`));
+                    } catch (_) {
+                        reject(new Error(`서버 응답 파싱 실패 (${xhr.status})`));
+                    }
+                };
+                xhr.onerror = () => reject(new Error('네트워크 오류가 발생했습니다'));
+                xhr.send(formData);
+            });
+
+            if (progressPct) progressPct.textContent = '100%';
+            if (progressFill) progressFill.style.width = '100%';
+
+            // 보관함 즉시 새로고침
+            await Promise.all([
+                Library.loadSongs(),
+                Library.loadAlbums(),
+                Library.loadArtists(),
+                Playlist.loadPlaylists()
+            ]);
+
+            document.getElementById('welcome-screen')?.classList.add('hidden');
+            this._pendingUploadFiles = [];
+            this._isUploadingMusic = false;
+            this._renderUploadFileList();
+            document.getElementById('upload-music-overlay')?.classList.add('hidden');
+
+            // 노래 뷰로 이동해 방금 넣은 곡을 바로 확인
+            this.navigate('songs');
+            document.querySelectorAll('.nav-item, .mob-nav-item, .playlist-nav-item').forEach(n => n.classList.remove('active'));
+            document.querySelectorAll('.nav-item[data-view="songs"], .mob-nav-item[data-view="songs"]').forEach(n => n.classList.add('active'));
+
+            const addedMsg = data.added_count > 0 ? `${data.added_count}곡 추가` : '';
+            const updatedMsg = data.updated_count > 0 ? `${data.updated_count}곡 갱신` : '';
+            const summary = [addedMsg, updatedMsg].filter(Boolean).join(', ') || `${data.total_processed || 0}곡 처리`;
+            const errNote = data.errors?.length ? ` (제외 ${data.errors.length}건)` : '';
+            this.showToast(`🎵 보관함에 ${summary} 완료!${errNote}`, 3800);
+        } catch (err) {
+            console.error('음악 첨부 업로드 오류:', err);
+            this.showToast(err.message || '음악 파일 첨부 중 오류가 발생했습니다', 4000);
+        } finally {
+            this._isUploadingMusic = false;
+            if (addMoreBtn) addMoreBtn.disabled = false;
+            if (cancelBtn) cancelBtn.disabled = false;
+            progressBox?.classList.add('hidden');
+            this._renderUploadFileList();
+        }
     },
 
     // ─── 토스트 알림 ───

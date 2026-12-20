@@ -4,8 +4,10 @@ Mond Play — Flask 메인 서버
 """
 
 import os
+import re
 import json
 import base64
+import hashlib
 import mimetypes
 import threading
 from flask import Flask, render_template, request, jsonify, send_file, Response, abort
@@ -20,7 +22,9 @@ BASE_DIR = os.environ.get('MONDPLAY_BASE_DIR', os.path.dirname(os.path.abspath(_
 DATA_DIR = os.environ.get('MONDPLAY_DATA_DIR', os.path.join(BASE_DIR, 'data'))
 
 ARTISTS_DIR = os.path.join(DATA_DIR, 'artists')
+UPLOADED_MUSIC_DIR = os.path.join(DATA_DIR, 'uploads')
 os.makedirs(ARTISTS_DIR, exist_ok=True)
+os.makedirs(UPLOADED_MUSIC_DIR, exist_ok=True)
 
 # ─── 스캔 진행 상태 (스레드 간 공유) ───
 scan_state = {
@@ -812,6 +816,152 @@ def api_get_directories():
         return jsonify({'current_path': target_path, 'directories': directories})
     except Exception as e:
         return jsonify({'error': f'디렉토리 접근 오류: {str(e)}'}), 403
+
+_WIN_RESERVED_NAMES = {
+    'con', 'prn', 'aux', 'nul',
+    *(f'com{i}' for i in range(1, 10)),
+    *(f'lpt{i}' for i in range(1, 10)),
+}
+
+
+def _sanitize_music_filename(raw_name):
+    """한글 파일명을 보존하면서 경로 순회 및 Windows 금지 문자만 안전하게 제거합니다."""
+    name = os.path.basename(str(raw_name or '').replace('\\', '/')).strip()
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name)
+    stem, ext = os.path.splitext(name)
+    stem = stem.strip(' .')
+    ext = ext.lower()
+    if not stem or stem.lower() in _WIN_RESERVED_NAMES:
+        stem = f'track_{stem or "untitled"}'
+    if len(stem) > 140:
+        stem = stem[:140].rstrip(' .')
+    return f'{stem}{ext}'
+
+
+def _file_sha256(file_path):
+    """파일의 SHA-256 해시를 스트리밍 계산합니다."""
+    h = hashlib.sha256()
+    with open(file_path, 'rb') as f:
+        for chunk in iter(lambda: f.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _remove_from_musicignore(folder_path, filename):
+    """삭제 이력(.musicignore)에 있던 파일이 다시 첨부되면 제외 목록에서 복원합니다."""
+    ignore_path = os.path.join(folder_path, '.musicignore')
+    if not os.path.isfile(ignore_path):
+        return
+    try:
+        with open(ignore_path, 'r', encoding='utf-8') as f:
+            lines = [line.rstrip('\r\n') for line in f]
+        filtered = [line for line in lines if line.strip() and line.strip() != filename]
+        if len(filtered) != len(lines):
+            with open(ignore_path, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(filtered) + ('\n' if filtered else ''))
+    except Exception as e:
+        print(f".musicignore 갱신 오류: {e}")
+
+
+@app.route('/api/upload-songs', methods=['POST'])
+def api_upload_songs():
+    """웹에서 직접 첨부·드래그한 음악 파일들을 data/uploads에 저장하고 보관함에 즉시 등록합니다."""
+    uploaded_files = request.files.getlist('files')
+    if not uploaded_files:
+        return jsonify({'error': '첨부된 음악 파일이 없습니다'}), 400
+
+    os.makedirs(UPLOADED_MUSIC_DIR, exist_ok=True)
+    added_songs = []
+    updated_count = 0
+    errors = []
+
+    for storage in uploaded_files:
+        raw_name = storage.filename or ''
+        if not raw_name:
+            continue
+
+        safe_name = _sanitize_music_filename(raw_name)
+        ext = os.path.splitext(safe_name)[1].lower()
+        if ext not in scanner.SUPPORTED_EXTENSIONS:
+            errors.append(f'{raw_name}: 지원하지 않는 형식입니다 ({ext or "확장자 없음"})')
+            continue
+
+        tmp_path = os.path.join(UPLOADED_MUSIC_DIR, f'.tmp_{os.urandom(8).hex()}{ext}')
+        try:
+            storage.save(tmp_path)
+            if os.path.getsize(tmp_path) == 0:
+                os.remove(tmp_path)
+                errors.append(f'{raw_name}: 빈 파일입니다')
+                continue
+
+            new_hash = _file_sha256(tmp_path)
+            stem, ext_only = os.path.splitext(safe_name)
+            dest_name = safe_name
+            dest_path = os.path.join(UPLOADED_MUSIC_DIR, dest_name)
+            reused_existing = False
+
+            if os.path.exists(dest_path):
+                if _file_sha256(dest_path) == new_hash:
+                    # 동일 파일 재첨부 시 중복 복사 없이 기존 파일 유지 후 메타데이터/보관함만 갱신
+                    os.remove(tmp_path)
+                    reused_existing = True
+                else:
+                    counter = 2
+                    while True:
+                        cand_name = f'{stem} ({counter}){ext_only}'
+                        cand_path = os.path.join(UPLOADED_MUSIC_DIR, cand_name)
+                        if not os.path.exists(cand_path):
+                            dest_name = cand_name
+                            dest_path = cand_path
+                            break
+                        if _file_sha256(cand_path) == new_hash:
+                            os.remove(tmp_path)
+                            dest_name = cand_name
+                            dest_path = cand_path
+                            reused_existing = True
+                            break
+                        counter += 1
+
+            if not reused_existing:
+                os.replace(tmp_path, dest_path)
+
+            _remove_from_musicignore(UPLOADED_MUSIC_DIR, dest_name)
+
+            metadata = scanner.extract_metadata(dest_path)
+            cover_path = scanner.save_cover_art(dest_path)
+            if cover_path:
+                metadata['dominant_color'] = scanner.get_dominant_color(cover_path)
+
+            song_id = db.insert_song(metadata)
+            song_row = db.get_song(song_id)
+            if reused_existing:
+                updated_count += 1
+            if song_row:
+                added_songs.append(song_row)
+        except Exception as e:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            errors.append(f'{raw_name}: 처리 오류 ({str(e)})')
+
+    if added_songs:
+        # '라이브러리 다시 스캔' 시에도 첨부한 곡이 유지되도록 업로드 폴더 자동 등록
+        db.add_music_folder(UPLOADED_MUSIC_DIR)
+
+    if not added_songs and errors:
+        return jsonify({'success': False, 'error': errors[0], 'errors': errors}), 400
+
+    return jsonify({
+        'success': True,
+        'added_count': len(added_songs) - updated_count,
+        'updated_count': updated_count,
+        'total_processed': len(added_songs),
+        'songs': added_songs,
+        'errors': errors
+    })
+
 
 @app.route('/api/scan/files', methods=['POST'])
 def api_scan_files():
