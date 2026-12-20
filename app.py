@@ -906,6 +906,211 @@ def api_fix_encoding():
     })
 
 
+def _song_quality_rank(song):
+    """중복곡 그룹 내에서 가장 음질·정보가 좋은 유지 추천 곡을 가려내는 점수 튜플"""
+    fmt = (song.get('file_format') or '').upper()
+    lossless = 1 if fmt in ('FLAC', 'WAV') else 0
+    return (
+        lossless,
+        int(song.get('bitrate') or 0),
+        int(song.get('file_size') or 0),
+        int(song.get('play_count') or 0),
+        1 if (song.get('lyrics') or '').strip() else 0,
+        -int(song.get('id') or 0),
+    )
+
+
+def _health_song_summary(song, extra=None):
+    """건강 검진 응답용 경량 곡 요약 (PC 전체 경로는 숨기고 파일명만 노출)"""
+    fp = song.get('file_path') or ''
+    item = {
+        'id': song['id'],
+        'title': song.get('title') or os.path.splitext(os.path.basename(fp))[0] or '알 수 없는 곡',
+        'artist': song.get('artist') or '',
+        'album': song.get('album') or '',
+        'file_format': (song.get('file_format') or '').upper(),
+        'bitrate': int(song.get('bitrate') or 0),
+        'file_size': int(song.get('file_size') or 0),
+        'duration': float(song.get('duration') or 0),
+        'play_count': int(song.get('play_count') or 0),
+        'filename': os.path.basename(fp) if fp else '',
+    }
+    if extra:
+        item.update(extra)
+    return item
+
+
+@app.route('/api/library/health')
+def api_library_health():
+    """보관함 건강 검진: 유령곡(깨진 파일), 중복곡(동일 파일/동일 제목·아티스트), 커버·태그 누락 곡을 진단합니다."""
+    songs = db.get_all_songs()
+    ghost_songs = []
+    existing_songs = []
+
+    for song in songs:
+        fp = song.get('file_path') or ''
+        if not fp or not os.path.isfile(fp):
+            ghost_songs.append(_health_song_summary(song))
+        else:
+            existing_songs.append(song)
+
+    # 1. 중복곡 탐지
+    duplicate_groups = []
+    grouped_ids = set()
+
+    # 1-A. 파일 크기가 같은 곡들만 SHA-256으로 정밀 비교 (완전 동일 파일)
+    by_size = {}
+    for s in existing_songs:
+        sz = int(s.get('file_size') or 0)
+        if sz <= 0:
+            try:
+                sz = os.path.getsize(s['file_path'])
+            except OSError:
+                sz = 0
+        if sz > 0:
+            by_size.setdefault(sz, []).append(s)
+
+    for size_group in by_size.values():
+        if len(size_group) < 2:
+            continue
+        by_hash = {}
+        for s in size_group:
+            try:
+                h = _file_sha256(s['file_path'])
+                by_hash.setdefault(h, []).append(s)
+            except OSError:
+                continue
+        for hash_group in by_hash.values():
+            if len(hash_group) < 2:
+                continue
+            ranked = sorted(hash_group, key=_song_quality_rank, reverse=True)
+            for s in ranked:
+                grouped_ids.add(s['id'])
+            duplicate_groups.append({
+                'reason': '동일 파일 (내용 100% 일치)',
+                'songs': [
+                    _health_song_summary(s, {'recommended_keep': idx == 0})
+                    for idx, s in enumerate(ranked)
+                ]
+            })
+
+    # 1-B. 아직 묶이지 않은 곡 중 제목+아티스트 일치(대소문자·공백 무시) 탐지
+    by_meta = {}
+    for s in existing_songs:
+        if s['id'] in grouped_ids:
+            continue
+        t_norm = re.sub(r'\s+', ' ', (s.get('title') or '').strip().lower())
+        a_norm = re.sub(r'\s+', ' ', (s.get('artist') or '').strip().lower())
+        if not t_norm or not a_norm or a_norm in ('unknown', 'unknown artist', '알 수 없는 아티스트'):
+            continue
+        by_meta.setdefault((t_norm, a_norm), []).append(s)
+
+    for meta_group in by_meta.values():
+        if len(meta_group) < 2:
+            continue
+        ranked = sorted(meta_group, key=_song_quality_rank, reverse=True)
+        duplicate_groups.append({
+            'reason': '같은 곡 추정 (제목·아티스트 일치)',
+            'songs': [
+                _health_song_summary(s, {'recommended_keep': idx == 0})
+                for idx, s in enumerate(ranked)
+            ]
+        })
+
+    # 중복 그룹 정렬: 정리 가능 곡 수가 많은 그룹 우선
+    duplicate_groups.sort(key=lambda g: len(g['songs']), reverse=True)
+    duplicate_removable_count = sum(len(g['songs']) - 1 for g in duplicate_groups)
+
+    # 2. 커버·메타데이터 누락 곡 탐지
+    scanner.ensure_cover_dir()
+    incomplete_songs = []
+    for s in existing_songs:
+        fp = s['file_path']
+        path_hash = hashlib.md5(fp.encode('utf-8')).hexdigest()[:16]
+        cover_path = os.path.join(scanner.COVER_DIR, f'{path_hash}.jpg')
+        if os.path.exists(cover_path):
+            has_cover = True
+        elif fp in scanner._no_cover_cache:
+            has_cover = False
+        else:
+            has_cover = scanner.save_cover_art(fp) is not None
+
+        missing_fields = []
+        if not has_cover:
+            missing_fields.append('커버')
+        if not (s.get('artist') or '').strip():
+            missing_fields.append('아티스트')
+        if not (s.get('album') or '').strip():
+            missing_fields.append('앨범')
+
+        if missing_fields:
+            incomplete_songs.append(_health_song_summary(s, {'missing_fields': missing_fields}))
+
+    return jsonify({
+        'total_songs': len(songs),
+        'ghost_count': len(ghost_songs),
+        'duplicate_group_count': len(duplicate_groups),
+        'duplicate_removable_count': duplicate_removable_count,
+        'incomplete_count': len(incomplete_songs),
+        'ghost_songs': ghost_songs,
+        'duplicate_groups': duplicate_groups,
+        'incomplete_songs': incomplete_songs,
+    })
+
+
+@app.route('/api/library/cleanup', methods=['POST'])
+def api_library_cleanup():
+    """선택된 유령곡 또는 중복곡을 보관함에서 안전하게 일괄 정리합니다. (실제 PC 파일은 삭제하지 않음)"""
+    data = request.get_json(silent=True) or {}
+    mode = (data.get('mode') or '').strip()
+    song_ids = data.get('song_ids')
+
+    if mode not in ('ghost', 'duplicate') or not isinstance(song_ids, list) or not song_ids:
+        return jsonify({'error': '정리할 대상과 모드가 올바르지 않습니다'}), 400
+
+    removed_count = 0
+    for raw_id in song_ids:
+        try:
+            song_id = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+
+        song = db.get_song(song_id)
+        if not song:
+            continue
+
+        fp = song.get('file_path') or ''
+        if mode == 'ghost':
+            # 유령곡 모드에서는 실제로 디스크에 없는 항목만 제거
+            if fp and os.path.isfile(fp):
+                continue
+        elif mode == 'duplicate':
+            # 중복곡 정리 시 재스캔에서 다시 들어오지 않도록 .musicignore에 기록 (원본 파일 보존)
+            if fp and os.path.isfile(fp):
+                folder_path = os.path.dirname(fp)
+                file_name = os.path.basename(fp)
+                ignore_path = os.path.join(folder_path, '.musicignore')
+                try:
+                    existing_ignored = set()
+                    if os.path.isfile(ignore_path):
+                        with open(ignore_path, 'r', encoding='utf-8') as f:
+                            existing_ignored = {line.strip() for line in f if line.strip()}
+                    if file_name not in existing_ignored:
+                        with open(ignore_path, 'a', encoding='utf-8') as f:
+                            f.write(file_name + '\n')
+                except Exception as e:
+                    print(f".musicignore 기록 오류: {e}")
+
+        db.delete_song(song_id)
+        removed_count += 1
+
+    return jsonify({
+        'success': True,
+        'mode': mode,
+        'removed_count': removed_count,
+    })
+
+
 def _detect_local_ips():
     """같은 Wi-Fi 기기에서 접속 가능한 로컬 IPv4 주소 목록을 우선순위순으로 반환합니다."""
     import socket

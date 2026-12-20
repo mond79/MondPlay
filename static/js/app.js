@@ -46,6 +46,7 @@ const App = {
         this._bindSearch();
         this._bindMusicUpload();
         this._bindMobileConnect();
+        this._bindLibraryHealth();
 
         // 데이터 로딩
         await this._loadInitialData();
@@ -798,6 +799,454 @@ const App = {
         if (urlEl) urlEl.textContent = url;
         if (qrImg) {
             qrImg.src = `/api/network/qr?ip=${encodeURIComponent(ip)}&t=${Date.now()}`;
+        }
+    },
+
+    // ─── 보관함 건강 검진 (중복곡 · 유령곡 · 누락 태그) ───
+
+    _healthData: null,
+    _healthActiveTab: 'duplicates',
+    _healthSelectedDupIds: new Set(),
+
+    _bindLibraryHealth() {
+        const overlay = document.getElementById('library-health-overlay');
+        if (!overlay) return;
+
+        const openBtn = document.getElementById('btn-open-health-check');
+        const closeBtn = document.getElementById('btn-close-health');
+        const refreshBtn = document.getElementById('btn-refresh-health');
+        const actionBtn = document.getElementById('btn-health-action');
+
+        if (openBtn) {
+            openBtn.addEventListener('click', () => {
+                document.getElementById('settings-overlay')?.classList.add('hidden');
+                this._openLibraryHealth();
+            });
+        }
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => overlay.classList.add('hidden'));
+        }
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) overlay.classList.add('hidden');
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+                const songInfoOpen = !document.getElementById('song-info-overlay')?.classList.contains('hidden');
+                if (!songInfoOpen) overlay.classList.add('hidden');
+            }
+        });
+
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', () => this._loadLibraryHealth());
+        }
+
+        overlay.querySelectorAll('.health-tab-card').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this._healthActiveTab = btn.dataset.healthTab || 'duplicates';
+                overlay.querySelectorAll('.health-tab-card').forEach(b => {
+                    b.classList.toggle('active', b === btn);
+                });
+                this._renderHealthTab();
+            });
+        });
+
+        if (actionBtn) {
+            actionBtn.addEventListener('click', () => this._handleHealthPrimaryAction());
+        }
+
+        // 곡 정보 창(iTunes 자동 매칭 포함)을 닫았을 때 건강 검진 창이 열려 있으면 자동 재검사
+        const songInfoOverlay = document.getElementById('song-info-overlay');
+        if (songInfoOverlay && typeof MutationObserver !== 'undefined') {
+            let wasOpen = !songInfoOverlay.classList.contains('hidden');
+            const observer = new MutationObserver(() => {
+                const isOpen = !songInfoOverlay.classList.contains('hidden');
+                if (wasOpen && !isOpen && !overlay.classList.contains('hidden')) {
+                    this._loadLibraryHealth();
+                }
+                wasOpen = isOpen;
+            });
+            observer.observe(songInfoOverlay, { attributes: true, attributeFilter: ['class'] });
+        }
+    },
+
+    async _openLibraryHealth() {
+        const overlay = document.getElementById('library-health-overlay');
+        if (!overlay) return;
+        overlay.classList.remove('hidden');
+        await this._loadLibraryHealth();
+    },
+
+    async _loadLibraryHealth() {
+        const content = document.getElementById('health-content');
+        const totalBadge = document.getElementById('health-total-badge');
+        const footer = document.getElementById('health-footer');
+        if (content) {
+            content.innerHTML = '<div class="health-loading">보관함을 정밀 검사하는 중...</div>';
+        }
+        if (totalBadge) totalBadge.textContent = '검사 중...';
+        if (footer) footer.classList.add('hidden');
+
+        try {
+            const res = await fetch('/api/library/health');
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.error || '검사에 실패했습니다');
+            }
+
+            this._healthData = data;
+            this._healthSelectedDupIds = new Set();
+            (data.duplicate_groups || []).forEach(group => {
+                (group.songs || []).forEach(s => {
+                    if (!s.recommended_keep) {
+                        this._healthSelectedDupIds.add(s.id);
+                    }
+                });
+            });
+
+            if (totalBadge) totalBadge.textContent = `총 ${data.total_songs || 0}곡 검사`;
+
+            const dupCountEl = document.getElementById('health-count-duplicates');
+            const dupSubEl = document.getElementById('health-sub-duplicates');
+            const ghostCountEl = document.getElementById('health-count-ghosts');
+            const incCountEl = document.getElementById('health-count-incomplete');
+
+            if (dupCountEl) dupCountEl.textContent = `${data.duplicate_removable_count || 0}곡`;
+            if (dupSubEl) {
+                dupSubEl.textContent = data.duplicate_group_count
+                    ? `${data.duplicate_group_count}개 중복 그룹`
+                    : '중복 없음';
+            }
+            if (ghostCountEl) ghostCountEl.textContent = `${data.ghost_count || 0}곡`;
+            if (incCountEl) incCountEl.textContent = `${data.incomplete_count || 0}곡`;
+
+            // 현재 선택된 탭이 비어있고 다른 탭에 이슈가 있으면 자동으로 첫 이슈 탭으로 전환
+            const counts = {
+                duplicates: data.duplicate_removable_count || 0,
+                ghosts: data.ghost_count || 0,
+                incomplete: data.incomplete_count || 0,
+            };
+            if (counts[this._healthActiveTab] === 0) {
+                const firstNonEmpty = ['duplicates', 'ghosts', 'incomplete'].find(k => counts[k] > 0);
+                if (firstNonEmpty) {
+                    this._healthActiveTab = firstNonEmpty;
+                    document.querySelectorAll('#library-health-overlay .health-tab-card').forEach(b => {
+                        b.classList.toggle('active', b.dataset.healthTab === firstNonEmpty);
+                    });
+                }
+            }
+
+            this._renderHealthTab();
+        } catch (err) {
+            console.error('보관함 건강 검진 오류:', err);
+            if (content) {
+                content.innerHTML = '';
+                const errDiv = document.createElement('div');
+                errDiv.className = 'health-empty-state';
+                errDiv.textContent = err.message || '건강 검진 중 오류가 발생했습니다.';
+                content.appendChild(errDiv);
+            }
+        }
+    },
+
+    _formatHealthSize(bytes) {
+        if (!bytes) return '';
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    },
+
+    _renderHealthEmpty(container, icon, title, sub) {
+        const box = document.createElement('div');
+        box.className = 'health-empty-state';
+
+        const iconEl = document.createElement('div');
+        iconEl.className = 'health-empty-icon';
+        iconEl.textContent = icon;
+
+        const titleEl = document.createElement('div');
+        titleEl.textContent = title;
+
+        const subEl = document.createElement('div');
+        subEl.className = 'health-empty-sub';
+        subEl.textContent = sub;
+
+        box.appendChild(iconEl);
+        box.appendChild(titleEl);
+        box.appendChild(subEl);
+        container.appendChild(box);
+    },
+
+    _updateHealthFooter() {
+        const footer = document.getElementById('health-footer');
+        const noteEl = document.getElementById('health-footer-note');
+        const actionBtn = document.getElementById('btn-health-action');
+        if (!footer || !noteEl || !actionBtn || !this._healthData) return;
+
+        if (this._healthActiveTab === 'duplicates') {
+            const totalGroups = (this._healthData.duplicate_groups || []).length;
+            if (totalGroups === 0) {
+                footer.classList.add('hidden');
+                return;
+            }
+            const selCount = this._healthSelectedDupIds.size;
+            noteEl.textContent = '실제 PC 파일은 삭제되지 않으며, 재스캔 시 제외되도록 보관함에서만 정리됩니다.';
+            actionBtn.textContent = `선택한 중복곡 정리 (${selCount}곡)`;
+            actionBtn.disabled = selCount === 0;
+            footer.classList.remove('hidden');
+        } else if (this._healthActiveTab === 'ghosts') {
+            const ghostCount = (this._healthData.ghost_songs || []).length;
+            if (ghostCount === 0) {
+                footer.classList.add('hidden');
+                return;
+            }
+            noteEl.textContent = '디스크에서 이미 이동·삭제되어 재생할 수 없는 항목만 DB에서 정리합니다.';
+            actionBtn.textContent = `유령곡 ${ghostCount}곡 한 번에 정리`;
+            actionBtn.disabled = false;
+            footer.classList.remove('hidden');
+        } else {
+            footer.classList.add('hidden');
+        }
+    },
+
+    _renderHealthTab() {
+        const content = document.getElementById('health-content');
+        if (!content || !this._healthData) return;
+        content.innerHTML = '';
+
+        if (this._healthActiveTab === 'duplicates') {
+            const groups = this._healthData.duplicate_groups || [];
+            if (groups.length === 0) {
+                this._renderHealthEmpty(content, '✨', '중복된 곡이 없습니다!', '모든 곡이 중복 없이 깔끔하게 관리되고 있습니다.');
+            } else {
+                groups.forEach((group, gIdx) => {
+                    const card = document.createElement('div');
+                    card.className = 'health-group-card';
+
+                    const header = document.createElement('div');
+                    header.className = 'health-group-header';
+                    const reasonSpan = document.createElement('span');
+                    reasonSpan.textContent = `그룹 #${gIdx + 1} · ${group.reason || '중복 의심'}`;
+                    const countSpan = document.createElement('span');
+                    countSpan.textContent = `${group.songs.length}곡`;
+                    header.appendChild(reasonSpan);
+                    header.appendChild(countSpan);
+                    card.appendChild(header);
+
+                    group.songs.forEach(s => {
+                        const row = document.createElement('label');
+                        row.className = `health-row${s.recommended_keep ? ' is-keep' : ''}`;
+
+                        const cb = document.createElement('input');
+                        cb.type = 'checkbox';
+                        cb.className = 'health-checkbox';
+                        cb.checked = this._healthSelectedDupIds.has(s.id);
+                        cb.addEventListener('change', () => {
+                            if (cb.checked) this._healthSelectedDupIds.add(s.id);
+                            else this._healthSelectedDupIds.delete(s.id);
+                            this._updateHealthFooter();
+                        });
+
+                        const info = document.createElement('div');
+                        info.className = 'health-row-info';
+
+                        const titleLine = document.createElement('div');
+                        titleLine.className = 'health-row-title-line';
+                        const titleSpan = document.createElement('span');
+                        titleSpan.className = 'health-row-title';
+                        titleSpan.textContent = s.title || '알 수 없는 곡';
+                        titleLine.appendChild(titleSpan);
+
+                        const metaParts = [];
+                        if (s.artist) metaParts.push(s.artist);
+                        if (s.bitrate) metaParts.push(`${Math.round(s.bitrate / 1000)}kbps`);
+                        const szText = this._formatHealthSize(s.file_size);
+                        if (szText) metaParts.push(szText);
+                        if (s.play_count > 0) metaParts.push(`재생 ${s.play_count}회`);
+                        if (s.filename) metaParts.push(s.filename);
+
+                        const metaSpan = document.createElement('div');
+                        metaSpan.className = 'health-row-meta';
+                        metaSpan.textContent = metaParts.join(' · ');
+
+                        info.appendChild(titleLine);
+                        info.appendChild(metaSpan);
+
+                        const badges = document.createElement('div');
+                        badges.className = 'health-badges';
+
+                        if (s.file_format) {
+                            const fmtBadge = document.createElement('span');
+                            fmtBadge.className = 'health-badge health-badge-fmt';
+                            fmtBadge.textContent = s.file_format;
+                            badges.appendChild(fmtBadge);
+                        }
+
+                        const recBadge = document.createElement('span');
+                        recBadge.className = s.recommended_keep
+                            ? 'health-badge health-badge-keep'
+                            : 'health-badge health-badge-dup';
+                        recBadge.textContent = s.recommended_keep ? '유지 추천' : '정리 후보';
+                        badges.appendChild(recBadge);
+
+                        row.appendChild(cb);
+                        row.appendChild(info);
+                        row.appendChild(badges);
+                        card.appendChild(row);
+                    });
+
+                    content.appendChild(card);
+                });
+            }
+        } else if (this._healthActiveTab === 'ghosts') {
+            const ghosts = this._healthData.ghost_songs || [];
+            if (ghosts.length === 0) {
+                this._renderHealthEmpty(content, '✨', '유령곡(깨진 파일)이 없습니다!', '보관함의 모든 음악 파일이 디스크에 정상 존재합니다.');
+            } else {
+                const card = document.createElement('div');
+                card.className = 'health-group-card';
+                ghosts.forEach(s => {
+                    const row = document.createElement('div');
+                    row.className = 'health-row';
+
+                    const info = document.createElement('div');
+                    info.className = 'health-row-info';
+
+                    const titleSpan = document.createElement('span');
+                    titleSpan.className = 'health-row-title';
+                    titleSpan.textContent = s.title || '알 수 없는 곡';
+
+                    const metaSpan = document.createElement('div');
+                    metaSpan.className = 'health-row-meta';
+                    metaSpan.textContent = [s.artist || '아티스트 없음', s.filename].filter(Boolean).join(' · ');
+
+                    info.appendChild(titleSpan);
+                    info.appendChild(metaSpan);
+
+                    const badge = document.createElement('span');
+                    badge.className = 'health-badge health-badge-missing';
+                    badge.textContent = '파일 없음';
+
+                    row.appendChild(info);
+                    row.appendChild(badge);
+                    card.appendChild(row);
+                });
+                content.appendChild(card);
+            }
+        } else {
+            const incomplete = this._healthData.incomplete_songs || [];
+            if (incomplete.length === 0) {
+                this._renderHealthEmpty(content, '✨', '누락된 커버나 태그가 없습니다!', '모든 곡에 커버·아티스트·앨범 정보가 채워져 있습니다.');
+            } else {
+                const card = document.createElement('div');
+                card.className = 'health-group-card';
+                incomplete.forEach(s => {
+                    const row = document.createElement('div');
+                    row.className = 'health-row';
+
+                    const info = document.createElement('div');
+                    info.className = 'health-row-info';
+
+                    const titleSpan = document.createElement('span');
+                    titleSpan.className = 'health-row-title';
+                    titleSpan.textContent = s.title || '알 수 없는 곡';
+
+                    const metaSpan = document.createElement('div');
+                    metaSpan.className = 'health-row-meta';
+                    metaSpan.textContent = [s.artist || '아티스트 없음', s.album || '앨범 없음'].join(' · ');
+
+                    info.appendChild(titleSpan);
+                    info.appendChild(metaSpan);
+
+                    const badges = document.createElement('div');
+                    badges.className = 'health-badges';
+                    (s.missing_fields || []).forEach(field => {
+                        const b = document.createElement('span');
+                        b.className = 'health-badge health-badge-missing';
+                        b.textContent = `${field} 없음`;
+                        badges.appendChild(b);
+                    });
+
+                    const editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.className = 'btn-secondary health-match-btn';
+                    editBtn.textContent = '✨ 매칭·편집';
+                    editBtn.addEventListener('click', async () => {
+                        let fullSong = (Library.songs || []).find(item => item.id === s.id);
+                        if (!fullSong) {
+                            try {
+                                const r = await fetch(`/api/songs/${s.id}`);
+                                if (r.ok) fullSong = await r.json();
+                            } catch (_) {}
+                        }
+                        if (fullSong && window.SongInfo) {
+                            SongInfo.open(fullSong, Library.songs || [fullSong]);
+                        } else {
+                            this.showToast('곡 정보를 불러올 수 없습니다');
+                        }
+                    });
+
+                    row.appendChild(info);
+                    row.appendChild(badges);
+                    row.appendChild(editBtn);
+                    card.appendChild(row);
+                });
+                content.appendChild(card);
+            }
+        }
+
+        this._updateHealthFooter();
+    },
+
+    async _handleHealthPrimaryAction() {
+        if (!this._healthData) return;
+
+        let mode = '';
+        let songIds = [];
+        let confirmMsg = '';
+
+        if (this._healthActiveTab === 'duplicates') {
+            mode = 'duplicate';
+            songIds = Array.from(this._healthSelectedDupIds);
+            if (!songIds.length) return;
+            confirmMsg = `선택한 중복곡 ${songIds.length}곡을 보관함에서 정리할까요?\n(실제 PC 파일은 삭제되지 않으며, 재스캔 시 제외 목록에 등록됩니다.)`;
+        } else if (this._healthActiveTab === 'ghosts') {
+            mode = 'ghost';
+            songIds = (this._healthData.ghost_songs || []).map(s => s.id);
+            if (!songIds.length) return;
+            confirmMsg = `디스크에서 사라진 유령곡 ${songIds.length}곡을 보관함에서 모두 정리할까요?`;
+        } else {
+            return;
+        }
+
+        if (!confirm(confirmMsg)) return;
+
+        const actionBtn = document.getElementById('btn-health-action');
+        if (actionBtn) {
+            actionBtn.disabled = true;
+            actionBtn.textContent = '정리 중...';
+        }
+
+        try {
+            const res = await fetch('/api/library/cleanup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode, song_ids: songIds })
+            });
+            const result = await res.json();
+            if (!res.ok || !result.success) {
+                throw new Error(result.error || '정리에 실패했습니다');
+            }
+
+            this.showToast(`보관함에서 ${result.removed_count}곡을 깔끔하게 정리했습니다 ✨`);
+            await Promise.all([
+                Library.loadSongs(),
+                Library.loadAlbums(),
+                Library.loadArtists(),
+            ]);
+            await this._loadLibraryHealth();
+        } catch (err) {
+            console.error('보관함 정리 오류:', err);
+            this.showToast(err.message || '정리 중 오류가 발생했습니다');
+            this._updateHealthFooter();
         }
     },
 
