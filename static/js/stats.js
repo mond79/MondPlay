@@ -194,11 +194,21 @@ const Stats = {
 
             const height = Math.max(4, (day.count / maxCount) * 100);
 
-            barWrap.innerHTML = `
-                <div class="activity-bar-value">${day.count}</div>
-                <div class="activity-bar" style="height: ${height}%"></div>
-                <div class="activity-bar-label">${day.day}</div>
-            `;
+            const valEl = document.createElement('div');
+            valEl.className = 'activity-bar-value';
+            valEl.textContent = String(day.count ?? 0);
+
+            const barEl = document.createElement('div');
+            barEl.className = 'activity-bar';
+            barEl.style.height = `${height}%`;
+
+            const labelEl = document.createElement('div');
+            labelEl.className = 'activity-bar-label';
+            labelEl.textContent = String(day.day ?? '');
+
+            barWrap.appendChild(valEl);
+            barWrap.appendChild(barEl);
+            barWrap.appendChild(labelEl);
             chart.appendChild(barWrap);
         });
 

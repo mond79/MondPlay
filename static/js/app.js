@@ -408,31 +408,49 @@ const App = {
     // ─── 설정 ───
 
     async _loadFolders() {
-        const res = await fetch('/api/settings/folders');
-        const folders = await res.json();
-
         const container = document.getElementById('folder-list');
         container.innerHTML = '';
+
+        const res = await fetch('/api/settings/folders');
+        if (!res.ok) {
+            const note = document.createElement('p');
+            note.style.cssText = 'color: var(--text-tertiary); font-size: 13px; text-align: center; padding: 12px;';
+            note.textContent = 'PC(localhost)에서만 음악 폴더를 관리할 수 있습니다';
+            container.appendChild(note);
+            return;
+        }
+        const folders = await res.json();
+        if (!Array.isArray(folders)) return;
 
         folders.forEach(folder => {
             const item = document.createElement('div');
             item.className = 'folder-item';
-            item.innerHTML = `
-                <span>${folder.path}</span>
-                <button class="btn-icon" data-folder-id="${folder.id}" title="제거">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                </button>
-            `;
 
-            const removeBtn = item.querySelector('button');
+            const pathSpan = document.createElement('span');
+            pathSpan.textContent = folder.path || '';
+
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'btn-icon';
+            removeBtn.dataset.folderId = String(folder.id);
+            removeBtn.title = '제거';
+            removeBtn.innerHTML = `
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            `;
             removeBtn.addEventListener('click', async () => {
-                await fetch(`/api/settings/folders/${folder.id}`, { method: 'DELETE' });
-                this._loadFolders();
-                this.showToast('폴더가 제거되었습니다');
+                const delRes = await fetch(`/api/settings/folders/${folder.id}`, { method: 'DELETE' });
+                if (delRes.ok) {
+                    this._loadFolders();
+                    this.showToast('폴더가 제거되었습니다');
+                } else {
+                    const err = await delRes.json().catch(() => ({}));
+                    this.showToast(err.error || '폴더 제거에 실패했습니다');
+                }
             });
 
+            item.appendChild(pathSpan);
+            item.appendChild(removeBtn);
             container.appendChild(item);
         });
 
@@ -1047,7 +1065,11 @@ const App = {
             const data = await res.json();
             
             if (data.error) {
-                container.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--error); font-size: 13px;">${data.error}</div>`;
+                container.innerHTML = '';
+                const errEl = document.createElement('div');
+                errEl.style.cssText = 'padding: 20px; text-align: center; color: var(--error); font-size: 13px;';
+                errEl.textContent = data.error;
+                container.appendChild(errEl);
                 return;
             }
             
@@ -1067,10 +1089,11 @@ const App = {
                 let icon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
                 if (dir.name === '..') {
                     icon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>`;
-                    el.innerHTML = `${icon}<span>상위 폴더로 이동</span>`;
-                } else {
-                    el.innerHTML = `${icon}<span>${dir.name}</span>`;
                 }
+                el.innerHTML = icon;
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = dir.name === '..' ? '상위 폴더로 이동' : (dir.name || '');
+                el.appendChild(nameSpan);
                 
                 el.addEventListener('click', () => {
                     this._loadDirList(dir.path);

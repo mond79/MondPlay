@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mondplay-v12';
+const CACHE_NAME = 'mondplay-v13';
 
 // 서비스 워커 설치: 오프라인 캐시는 PWA 뱃지 조건 충족을 위해 기본적으로 구현
 self.addEventListener('install', (event) => {
@@ -51,18 +51,26 @@ self.addEventListener('activate', (event) => {
 
 // 패치: Network First 전략 (최신 파일 우선, 실패 시 오프라인 캐시 제공)
 self.addEventListener('fetch', (event) => {
-    // API 호출이나 미디어 파일은 캐시하지 않음
-    if (event.request.url.includes('/api/') || event.request.url.match(/\.(mp3|flac|wav)$/)) {
+    if (event.request.method !== 'GET') {
         return;
     }
-    
+
+    const reqUrl = new URL(event.request.url);
+    // 동일 출처만 캐싱하고 API 호출 및 오디오 미디어 파일은 제외
+    if (reqUrl.origin !== self.location.origin) {
+        return;
+    }
+    if (reqUrl.pathname.startsWith('/api/') || /\.(mp3|flac|wav|m4a|aac|ogg)$/i.test(reqUrl.pathname)) {
+        return;
+    }
+
     event.respondWith(
         fetch(event.request, { cache: 'no-store' }).then((networkResponse) => {
-            // 네트워크 요청 성공 시 캐시에 최신 파일 덮어쓰기
-            return caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse.clone());
-                return networkResponse;
-            });
+            if (networkResponse && networkResponse.ok && networkResponse.type === 'basic') {
+                const respClone = networkResponse.clone();
+                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, respClone));
+            }
+            return networkResponse;
         }).catch(() => {
             // 네트워크 실패(서버 꺼짐 등 오프라인 상태) 시 기존 캐시 반환
             return caches.match(event.request, { ignoreSearch: true });

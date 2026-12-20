@@ -80,13 +80,26 @@ const Wrapped = {
         for (let i = 0; i < Math.min(5, songs.length); i++) {
             const s = songs[i];
             const li = document.createElement('li');
-            li.innerHTML = `
-                <div class="rank">#${i + 1}</div>
-                <div class="song-info-wrap">
-                    <span class="song-title">${s.title || 'Unknown Title'}</span>
-                    <span class="song-artist">${s.artist || 'Unknown Artist'}</span>
-                </div>
-            `;
+
+            const rankEl = document.createElement('div');
+            rankEl.className = 'rank';
+            rankEl.textContent = `#${i + 1}`;
+
+            const infoWrap = document.createElement('div');
+            infoWrap.className = 'song-info-wrap';
+
+            const titleEl = document.createElement('span');
+            titleEl.className = 'song-title';
+            titleEl.textContent = s.title || 'Unknown Title';
+
+            const artistEl = document.createElement('span');
+            artistEl.className = 'song-artist';
+            artistEl.textContent = s.artist || 'Unknown Artist';
+
+            infoWrap.appendChild(titleEl);
+            infoWrap.appendChild(artistEl);
+            li.appendChild(rankEl);
+            li.appendChild(infoWrap);
             ul.appendChild(li);
         }
 

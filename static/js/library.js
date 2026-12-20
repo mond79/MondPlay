@@ -493,7 +493,8 @@ const Library = {
         document.getElementById('artist-detail-name').textContent = artistName;
 
         // 이미지 및 배너 설정
-        const imageUrl = `/api/artists/${encodeURIComponent(artistName)}/image?t=${window.artistImageCache || 0}`;
+        const safeArtistSegment = encodeURIComponent(artistName).replace(/'/g, '%27');
+        const imageUrl = `/api/artists/${safeArtistSegment}/image?t=${window.artistImageCache || 0}`;
         const heroBg = document.getElementById('artist-hero-bg');
         heroBg.style.backgroundImage = `url('${imageUrl}')`;
 
@@ -536,7 +537,7 @@ const Library = {
 
                 if (uploadRes.ok) {
                     window.artistImageCache = Date.now();
-                    const newImageUrl = `/api/artists/${encodeURIComponent(artistName)}/image?t=${window.artistImageCache}`;
+                    const newImageUrl = `/api/artists/${safeArtistSegment}/image?t=${window.artistImageCache}`;
                     document.getElementById('artist-hero-bg').style.backgroundImage = `url('${newImageUrl}')`;
                     ColorTheme.extractFromImage(newImageUrl); // 배경색도 연동 동기화
                 } else {
@@ -741,10 +742,13 @@ const Library = {
     },
 
     _escapeHtml(str) {
-        if (!str) return '';
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     },
 
     // ─── 다중 선택 ───

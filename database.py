@@ -238,29 +238,50 @@ def search_songs(query):
     return results
 
 
+ALLOWED_SONG_UPDATE_FIELDS = frozenset({
+    'title', 'artist', 'album', 'album_artist', 'composer', 'lyricist',
+    'genre', 'year', 'track_number', 'track_total', 'disc_number', 'disc_total',
+    'bpm', 'rating', 'liked', 'disliked', 'lyrics', 'comment', 'compilation',
+    'grouping', 'sort_title', 'sort_artist', 'sort_album', 'sort_album_artist',
+    'dominant_color', 'media_kind', 'start_time', 'stop_time',
+    'remember_position', 'skip_when_shuffling', 'volume_adjustment', 'equalizer',
+})
+
+ALLOWED_SONG_INSERT_FIELDS = ALLOWED_SONG_UPDATE_FIELDS | frozenset({
+    'file_path', 'duration', 'bitrate', 'sample_rate',
+    'channels', 'file_size', 'file_format', 'date_added',
+})
+
+
 def insert_song(song_data):
     """새 곡을 DB에 삽입합니다. 이미 존재하면 업데이트합니다."""
+    if not isinstance(song_data, dict) or not song_data.get('file_path'):
+        raise ValueError('유효한 file_path가 필요합니다')
+
+    safe_data = {k: v for k, v in song_data.items() if k in ALLOWED_SONG_INSERT_FIELDS}
+
     conn = get_db()
     cursor = conn.cursor()
 
     existing = cursor.execute(
-        'SELECT id FROM songs WHERE lower(file_path) = lower(?)', (song_data['file_path'],)
+        'SELECT id FROM songs WHERE lower(file_path) = lower(?)', (safe_data['file_path'],)
     ).fetchone()
 
     if existing:
         song_id = existing['id']
-        # 기존 곡 업데이트 (메타데이터만)
-        fields = [k for k in song_data.keys() if k != 'file_path']
-        set_clause = ', '.join(f'{k} = ?' for k in fields)
-        values = [song_data[k] for k in fields]
-        values.append(song_id)
-        cursor.execute(f'UPDATE songs SET {set_clause} WHERE id = ?', values)
+        # 기존 곡 업데이트 (허용된 메타데이터 컬럼만)
+        fields = [k for k in safe_data.keys() if k != 'file_path']
+        if fields:
+            set_clause = ', '.join(f'{k} = ?' for k in fields)
+            values = [safe_data[k] for k in fields]
+            values.append(song_id)
+            cursor.execute(f'UPDATE songs SET {set_clause} WHERE id = ?', values)
     else:
-        song_data['date_added'] = datetime.now().isoformat()
-        fields = list(song_data.keys())
+        safe_data['date_added'] = datetime.now().isoformat()
+        fields = list(safe_data.keys())
         placeholders = ', '.join('?' for _ in fields)
         columns = ', '.join(fields)
-        values = [song_data[k] for k in fields]
+        values = [safe_data[k] for k in fields]
         cursor.execute(f'INSERT INTO songs ({columns}) VALUES ({placeholders})', values)
         song_id = cursor.lastrowid
 
@@ -270,11 +291,16 @@ def insert_song(song_data):
 
 
 def update_song(song_id, data):
-    """곡 메타데이터를 업데이트합니다."""
+    """곡 메타데이터를 업데이트합니다. (허용된 컬럼 화이트리스트만 반영)"""
+    if not isinstance(data, dict):
+        return
+    safe_data = {k: v for k, v in data.items() if k in ALLOWED_SONG_UPDATE_FIELDS}
+    if not safe_data:
+        return
     conn = get_db()
-    fields = list(data.keys())
+    fields = list(safe_data.keys())
     set_clause = ', '.join(f'{k} = ?' for k in fields)
-    values = [data[k] for k in fields]
+    values = [safe_data[k] for k in fields]
     values.append(song_id)
     conn.execute(f'UPDATE songs SET {set_clause} WHERE id = ?', values)
     conn.commit()

@@ -5,13 +5,15 @@ Mond Play — Flask 메인 서버
 
 import os
 import re
+import io
 import json
 import base64
 import hashlib
 import mimetypes
 import threading
+import urllib.parse
 from flask import Flask, render_template, request, jsonify, send_file, Response, abort
-from flask_cors import CORS
+from PIL import Image
 
 import database as db
 import music_scanner as scanner
@@ -40,10 +42,72 @@ app = Flask(
     template_folder=os.path.join(BASE_DIR, 'templates'),
     static_folder=os.path.join(BASE_DIR, 'static')
 )
-CORS(app)
+# 업로드 요청 최대 크기 제한 (200MB)
+app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024
+
+_LOOPBACK_ADDRS = {'127.0.0.1', '::1', '::ffff:127.0.0.1'}
+_LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '[::1]'}
+
+
+def _is_local_request():
+    """요청이 서버가 실행 중인 PC 자신(localhost)에서 온 것인지 확인합니다."""
+    return (request.remote_addr or '') in _LOOPBACK_ADDRS
+
+
+def _require_local_client():
+    """PC 파일시스템 탐색·초기화 등 관리성 API를 localhost로 제한합니다."""
+    if not _is_local_request():
+        return jsonify({'error': '이 기능은 PC(localhost)에서만 사용할 수 있습니다'}), 403
+    return None
+
+
+def _is_same_origin(origin_header):
+    """요청의 Origin 헤더가 현재 서버(request.host)와 동일 출처인지 검증합니다."""
+    if not origin_header or origin_header.lower() == 'null':
+        return False
+    parsed = urllib.parse.urlparse(origin_header)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        return False
+    req_host = (request.host or '').lower()
+    orig_netloc = parsed.netloc.lower()
+    if orig_netloc == req_host:
+        return True
+    # localhost <-> 127.0.0.1 동일 포트 호환 허용
+    orig_host, _, orig_port = orig_netloc.partition(':')
+    req_h, _, req_port = req_host.partition(':')
+    if orig_host in _LOOPBACK_HOSTS and req_h in _LOOPBACK_HOSTS and orig_port == req_port:
+        return True
+    return False
+
+
+def _is_allowed_audio_file(file_path):
+    """파일이 실제 존재하는 지원 오디오 확장자 파일인지 검증합니다."""
+    if not file_path or not os.path.isfile(file_path):
+        return False
+    ext = os.path.splitext(file_path)[1].lower()
+    return ext in scanner.SUPPORTED_EXTENSIONS
+
+
+@app.before_request
+def guard_cross_site_api():
+    """외부 웹사이트에서 localhost/LAN API를 무단 호출하는 CSRF·교차 출처 요청을 차단합니다."""
+    if not request.path.startswith('/api/'):
+        return None
+    sec_fetch_site = (request.headers.get('Sec-Fetch-Site') or '').lower()
+    if sec_fetch_site == 'cross-site':
+        return jsonify({'error': '교차 출처 요청은 허용되지 않습니다'}), 403
+    if request.method in ('POST', 'PUT', 'DELETE', 'PATCH'):
+        origin = request.headers.get('Origin')
+        if origin is not None and not _is_same_origin(origin):
+            return jsonify({'error': '허용되지 않은 출처의 요청입니다'}), 403
+    return None
+
 
 @app.after_request
 def add_header(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('Referrer-Policy', 'same-origin')
+
     # 앨범 커버는 브라우저 캐시를 허용해 곡 전환 시 즉시 표시 (수정 시 ?t= 타임스탬프로 갱신)
     if request.path.startswith('/api/songs/') and request.path.endswith('/cover'):
         response.cache_control.public = True
@@ -112,33 +176,35 @@ def api_get_song(song_id):
 @app.route('/api/songs/<int:song_id>', methods=['PUT'])
 def api_update_song(song_id):
     """곡 메타데이터 업데이트 (DB + 파일 태그 + 미리보기 커버 확정 저장)"""
-    data = request.get_json()
+    raw_data = request.get_json(silent=True)
+    if not isinstance(raw_data, dict):
+        return jsonify({'error': '잘못된 요청 형식입니다'}), 400
+
     song = db.get_song(song_id)
     if not song:
         return jsonify({'error': '곡을 찾을 수 없습니다'}), 404
 
-    # 미리보기 커버(cover_base64)가 함께 전달된 경우 실제 파일 및 캐시 커버에 저장
-    cover_b64 = data.pop('cover_base64', None)
-    if cover_b64:
-        try:
-            import base64
-            import hashlib
-            from PIL import Image
-            import io
+    # 허용된 메타데이터 컬럼만 추출 (file_path 등 민감 컬럼 및 SQL 인젝션 차단)
+    cover_b64 = raw_data.get('cover_base64')
+    data = {k: v for k, v in raw_data.items() if k in db.ALLOWED_SONG_UPDATE_FIELDS}
 
+    # 미리보기 커버(cover_base64)가 함께 전달된 경우 실제 파일 및 캐시 커버에 저장
+    if cover_b64 and isinstance(cover_b64, str):
+        try:
             if ',' in cover_b64:
                 cover_b64 = cover_b64.split(',', 1)[1]
             image_data = base64.b64decode(cover_b64)
 
-            if os.path.exists(song['file_path']):
+            img = Image.open(io.BytesIO(image_data)).convert('RGB')
+            img.thumbnail((500, 500), Image.Resampling.LANCZOS)
+
+            if _is_allowed_audio_file(song['file_path']):
                 tag_writer.write_cover_art(song['file_path'], image_data, 'image/jpeg')
 
             scanner.ensure_cover_dir()
             path_hash = hashlib.md5(song['file_path'].encode('utf-8')).hexdigest()[:16]
             cover_path = os.path.join(scanner.COVER_DIR, f'{path_hash}.jpg')
 
-            img = Image.open(io.BytesIO(image_data)).convert('RGB')
-            img.thumbnail((500, 500), Image.Resampling.LANCZOS)
             img.save(cover_path, 'JPEG', quality=92)
             scanner.invalidate_cover_cache(song['file_path'])
 
@@ -150,7 +216,8 @@ def api_update_song(song_id):
     db.update_song(song_id, data)
 
     # 파일 태그도 업데이트
-    tag_writer.write_metadata(song['file_path'], data)
+    if data and _is_allowed_audio_file(song['file_path']):
+        tag_writer.write_metadata(song['file_path'], data)
 
     return jsonify({'success': True, 'song': db.get_song(song_id)})
 
@@ -268,8 +335,8 @@ def api_stream_song(song_id):
         return jsonify({'error': '곡을 찾을 수 없습니다'}), 404
 
     file_path = song['file_path']
-    if not os.path.exists(file_path):
-        return jsonify({'error': '파일을 찾을 수 없습니다'}), 404
+    if not _is_allowed_audio_file(file_path):
+        return jsonify({'error': '오디오 파일을 찾을 수 없습니다'}), 404
 
     mime_type = mimetypes.guess_type(file_path)[0] or 'audio/mpeg'
     file_size = os.path.getsize(file_path)
@@ -277,14 +344,20 @@ def api_stream_song(song_id):
     # Range 헤더 지원 (탐색을 위해)
     range_header = request.headers.get('Range')
     if range_header:
-        byte_start = 0
-        byte_end = file_size - 1
+        m = re.match(r'^bytes=(\d*)-(\d*)$', range_header.strip())
+        if not m or (not m.group(1) and not m.group(2)):
+            return Response(status=416)
+        if m.group(1):
+            byte_start = int(m.group(1))
+            byte_end = int(m.group(2)) if m.group(2) else file_size - 1
+        else:
+            suffix = int(m.group(2))
+            byte_start = max(0, file_size - suffix)
+            byte_end = file_size - 1
 
-        match = range_header.replace('bytes=', '').split('-')
-        byte_start = int(match[0])
-        if match[1]:
-            byte_end = int(match[1])
-
+        if byte_start >= file_size or byte_end < byte_start:
+            return Response(status=416)
+        byte_end = min(byte_end, file_size - 1)
         content_length = byte_end - byte_start + 1
 
         def generate():
@@ -341,21 +414,27 @@ def api_update_cover(song_id):
 
     cover_file = request.files['cover']
     image_data = cover_file.read()
-    mime_type = cover_file.content_type or 'image/jpeg'
+
+    # 이미지 유효성 검증 및 JPEG 재인코딩
+    try:
+        img = Image.open(io.BytesIO(image_data)).convert('RGB')
+        img.thumbnail((500, 500), Image.Resampling.LANCZOS)
+        clean_buf = io.BytesIO()
+        img.save(clean_buf, 'JPEG', quality=90)
+        clean_bytes = clean_buf.getvalue()
+    except Exception:
+        return jsonify({'error': '유효한 이미지 파일이 아닙니다'}), 400
 
     # 파일에 커버 내장
-    tag_writer.write_cover_art(song['file_path'], image_data, mime_type)
+    if _is_allowed_audio_file(song['file_path']):
+        tag_writer.write_cover_art(song['file_path'], clean_bytes, 'image/jpeg')
 
     # 캐시 커버 업데이트
-    import hashlib
+    scanner.ensure_cover_dir()
     path_hash = hashlib.md5(song['file_path'].encode('utf-8')).hexdigest()[:16]
     cover_path = os.path.join(scanner.COVER_DIR, f'{path_hash}.jpg')
-    from PIL import Image
-    import io
-    img = Image.open(io.BytesIO(image_data))
-    img = img.convert('RGB')
-    img.thumbnail((500, 500), Image.Resampling.LANCZOS)
-    img.save(cover_path, 'JPEG', quality=90)
+    with open(cover_path, 'wb') as f:
+        f.write(clean_bytes)
     scanner.invalidate_cover_cache(song['file_path'])
 
     # 색상 재추출
@@ -550,18 +629,23 @@ def api_get_artist_image(artist_name):
 
 @app.route('/api/artists/<path:artist_name>/image', methods=['PUT'])
 def api_upload_artist_image(artist_name):
-    """아티스트 커버 이미지 업로드 및 저장"""
+    """아티스트 커버 이미지 업로드 및 저장 (PIL 검증 + 재인코딩)"""
     if 'image' not in request.files:
         return jsonify({'error': 'No image file provided'}), 400
-        
+
     file = request.files['image']
     if file.filename == '':
         return jsonify({'error': 'No selected file'}), 400
-        
+
+    try:
+        img = Image.open(file.stream).convert('RGB')
+        img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+    except Exception:
+        return jsonify({'error': '유효한 이미지 파일이 아닙니다'}), 400
+
     safe_name = base64.urlsafe_b64encode(artist_name.encode('utf-8')).decode('utf-8')
     file_path = os.path.join(ARTISTS_DIR, f"{safe_name}.jpg")
-    
-    file.save(file_path)
+    img.save(file_path, 'JPEG', quality=90)
     return jsonify({'success': True})
 
 
@@ -630,12 +714,18 @@ def api_export_playlist_m3u(playlist_id):
         m3u_lines.append(file_path)
         
     m3u_text = "\n".join(m3u_lines)
-    
-    from flask import Response
+
+    # 헤더 인젝션 방지: 줄바꿈/제어문자 및 경로 구분자 제거 + RFC 5987 UTF-8 파일명 인코딩
+    clean_name = re.sub(r'[\r\n\x00-\x1f<>:"/\\|?*]', '_', pl_name or 'playlist').strip(' .') or 'playlist'
+    ascii_fallback = re.sub(r'[^\x20-\x7e]', '_', clean_name).replace('"', '_')
+    encoded_name = urllib.parse.quote(f"{clean_name}.m3u")
+
     return Response(
         m3u_text,
         mimetype="audio/x-mpegurl",
-        headers={"Content-disposition": f"attachment; filename={pl_name}.m3u"}
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_fallback}.m3u\"; filename*=UTF-8''{encoded_name}"
+        }
     )
 
 @app.route('/api/playlists/<int:playlist_id>/songs', methods=['POST'])
@@ -729,15 +819,21 @@ def api_scan_status():
 
 @app.route('/api/settings/folders')
 def api_get_folders():
-    """등록된 음악 폴더 목록"""
+    """등록된 음악 폴더 목록 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
     folders = db.get_music_folders()
     return jsonify(folders)
 
 
 @app.route('/api/settings/folders', methods=['POST'])
 def api_add_folder():
-    """음악 폴더 추가"""
-    data = request.get_json()
+    """음악 폴더 추가 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True) or {}
     path = data.get('path', '')
     if not path:
         return jsonify({'error': '폴더 경로가 필요합니다'}), 400
@@ -751,13 +847,20 @@ def api_add_folder():
 
 @app.route('/api/settings/folders/<int:folder_id>', methods=['DELETE'])
 def api_remove_folder(folder_id):
-    """음악 폴더 제거 및 해당 곡 삭제"""
+    """음악 폴더 제거 및 해당 곡 삭제 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
     db.remove_music_folder(folder_id)
     return jsonify({'success': True})
 
+
 @app.route('/api/settings/reset', methods=['POST'])
 def api_reset_library():
-    """보관함 전체 곡 및 메타데이터 초기화"""
+    """보관함 전체 곡 및 메타데이터 초기화 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
     db.clear_library()
     return jsonify({'success': True})
 
@@ -907,7 +1010,10 @@ def api_network_qr():
 
 @app.route('/api/tools/directories')
 def api_get_directories():
-    """서버의 디렉토리 목록을 안전하게 반환합니다."""
+    """서버의 디렉토리 목록을 안전하게 반환합니다. (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
     path_param = request.args.get('path', '')
     
     # 윈도우 환경에서 빈 경로 요청 시 전체 드라이브(C:, D:, E: 등) 목록을 반환 (내 PC 개념)
@@ -958,7 +1064,8 @@ def api_get_directories():
         
         return jsonify({'current_path': target_path, 'directories': directories})
     except Exception as e:
-        return jsonify({'error': f'디렉토리 접근 오류: {str(e)}'}), 403
+        print(f"디렉토리 접근 오류: {e}")
+        return jsonify({'error': '디렉토리에 접근할 수 없습니다'}), 403
 
 _WIN_RESERVED_NAMES = {
     'con', 'prn', 'aux', 'nul',
@@ -1108,40 +1215,42 @@ def api_upload_songs():
 
 @app.route('/api/scan/files', methods=['POST'])
 def api_scan_files():
-    """개별 파일 스캔 및 보관함 추가"""
-    data = request.get_json()
+    """개별 파일 스캔 및 보관함 추가 (PC 로컬 전용, 지원 오디오 확장자만 허용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+
+    data = request.get_json(silent=True) or {}
     paths = data.get('paths', [])
-    
-    if not paths:
+
+    if not paths or not isinstance(paths, list):
         return jsonify({'error': '파일 경로가 제공되지 않았습니다'}), 400
-        
+
     imported = 0
     for path in paths:
-        if os.path.isfile(path):
+        if isinstance(path, str) and _is_allowed_audio_file(path):
             metadata = scanner.extract_metadata(path)
             cover_path = scanner.save_cover_art(path)
             if cover_path:
                 metadata['dominant_color'] = scanner.get_dominant_color(cover_path)
-            
+
             db.insert_song(metadata)
             imported += 1
-            
+
     return jsonify({'success': True, 'count': imported})
 
 # ─── 실행 ───
 
 if __name__ == '__main__':
-    import socket
-    # 로컬 IP 주소 감지
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(('8.8.8.8', 80))
-        local_ip = s.getsockname()[0]
-        s.close()
-    except Exception:
-        local_ip = '127.0.0.1'
+    local_ips = _detect_local_ips()
+    local_ip = local_ips[0] if local_ips else '127.0.0.1'
+    debug_mode = os.environ.get('MONDPLAY_DEBUG') == '1'
+    run_host = '127.0.0.1' if debug_mode else '0.0.0.0'
 
-    print("[Music Play] 서버를 시작합니다...")
+    print("[Mond Play] 서버를 시작합니다...")
     print(f"  🖥  로컬:    http://localhost:5000")
-    print(f"  📱 네트워크: http://{local_ip}:5000  (같은 Wi-Fi의 폰/태블릿에서 접속)")
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    if not debug_mode:
+        print(f"  📱 네트워크: http://{local_ip}:5000  (같은 Wi-Fi의 폰/태블릿에서 접속)")
+    else:
+        print("  🛠️  디버그 모드 활성화 (보안상 127.0.0.1 로컬 전용으로 바인딩)")
+    app.run(debug=debug_mode, host=run_host, port=5000)
