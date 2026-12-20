@@ -2,6 +2,10 @@
 
 > "방치된 로컬 음원 폴더에 Spotify와 Apple Music의 영혼을 불어넣다."
 
+### ⬇️ Windows 원클릭 설치파일 바로 다운로드 (Python 설치 불필요)
+- **[MondPlay_Setup_v1.0.0.exe 바로 다운로드 (약 24MB)](https://github.com/mond79/MusicPlay/releases/download/v1.0.0/MondPlay_Setup_v1.0.0.exe)** · [전체 릴리스 보기](https://github.com/mond79/MusicPlay/releases/latest)
+- 개인 서명이 없는 오픈소스 설치파일이므로 실행 시 *Windows의 PC 보호* 창이 뜨면 **`추가 정보` → `실행`**을 눌러 진행해 주세요.
+
 기존의 데스크톱 로컬(MP3) 플레이어들은 대부분 디자인이 올드하거나 모바일 연동이 불편했습니다. 반면 아름다운 경험을 제공하는 최신 스트리밍 앱(Spotify, Apple Music)들은 내 하드디스크에 있는 음원을 자유롭게 관리해주지 못합니다.
 
 이 프로젝트는 **"왜 로컬 음원을 들을 때는 최신 상용 앱 수준의 아름다운 UI, 감성적인 가사 경험, 모바일 편의성을 포기해야 할까?"** 라는 질문에서 출발했습니다.
@@ -189,9 +193,21 @@ MusicPlay/
 
 ---
 
-## 📄 라이선스
+## 📄 라이선스 (License)
 
-This project is for personal and educational use.
+이 프로젝트는 **[GNU General Public License v3.0 (GPL-3.0)](./LICENSE)** 라이선스 하에 배포됩니다.
+
+- 누구나 무료로 사용·수정·공유할 수 있으며, 수정본을 재배포할 경우 동일한 GPL-3.0 라이선스로 소스를 공개해야 합니다.
+- 본 소프트웨어는 무보증("AS IS")으로 제공됩니다.
+
+### 주요 오픈소스 라이브러리 고지
+| 라이브러리 | 용도 | 라이선스 |
+|---|---|---|
+| [Flask](https://flask.palletsprojects.com/) / Werkzeug / Jinja2 | 백엔드 웹 서버 | BSD-3-Clause |
+| [Mutagen](https://mutagen.readthedocs.io/) | 오디오 메타데이터·커버 읽기/쓰기 | GPL-2.0-or-later |
+| [Pillow](https://python-pillow.org/) | 이미지 검증·리사이징 | MIT-CMU |
+| [ColorThief](https://github.com/fengsp/color-thief-py) | 앨범 아트 대표 색상 추출 | BSD-2-Clause |
+| [python-qrcode](https://github.com/lincolnloop/python-qrcode) | 오프라인 Wi-Fi 접속 QR 생성 | BSD-3-Clause |
 
 ---
 
