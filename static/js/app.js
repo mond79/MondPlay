@@ -45,6 +45,7 @@ const App = {
         this._bindSettings();
         this._bindSearch();
         this._bindMusicUpload();
+        this._bindMobileConnect();
 
         // 데이터 로딩
         await this._loadInitialData();
@@ -679,6 +680,107 @@ const App = {
                 this._closeUploadModal();
             }
         });
+    },
+
+    // ─── 같은 Wi-Fi 모바일 · 아이패드 QR 연결 ───
+
+    _bindMobileConnect() {
+        const overlay = document.getElementById('mobile-connect-overlay');
+        if (!overlay) return;
+
+        const sidebarBtn = document.getElementById('btn-mobile-connect');
+        const settingsBtn = document.getElementById('btn-settings-mobile-qr');
+        const closeBtn = document.getElementById('btn-close-mobile-connect');
+        const copyBtn = document.getElementById('btn-copy-mobile-url');
+        const ipSelect = document.getElementById('mobile-connect-ip-select');
+
+        if (sidebarBtn) {
+            sidebarBtn.addEventListener('click', () => this._openMobileConnectModal());
+        }
+        if (settingsBtn) {
+            settingsBtn.addEventListener('click', () => {
+                document.getElementById('settings-overlay')?.classList.add('hidden');
+                this._openMobileConnectModal();
+            });
+        }
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => overlay.classList.add('hidden'));
+        }
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) overlay.classList.add('hidden');
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+                overlay.classList.add('hidden');
+            }
+        });
+
+        if (ipSelect) {
+            ipSelect.addEventListener('change', () => {
+                this._renderMobileConnectTarget(ipSelect.value, this._mobileConnectPort || 5000);
+            });
+        }
+
+        if (copyBtn) {
+            copyBtn.addEventListener('click', async () => {
+                const url = document.getElementById('mobile-connect-url')?.textContent?.trim();
+                if (!url || !url.startsWith('http')) return;
+                try {
+                    await navigator.clipboard.writeText(url);
+                    this.showToast('접속 주소가 복사되었습니다 📋');
+                } catch (_) {
+                    this.showToast('주소를 직접 선택해 복사해 주세요');
+                }
+            });
+        }
+    },
+
+    async _openMobileConnectModal() {
+        const overlay = document.getElementById('mobile-connect-overlay');
+        const urlEl = document.getElementById('mobile-connect-url');
+        const ipRow = document.getElementById('mobile-connect-ip-row');
+        const ipSelect = document.getElementById('mobile-connect-ip-select');
+        if (!overlay) return;
+
+        overlay.classList.remove('hidden');
+        if (urlEl) urlEl.textContent = '네트워크 주소 확인 중...';
+
+        try {
+            const res = await fetch('/api/network/info');
+            const info = await res.json();
+            this._mobileConnectPort = info.port || 5000;
+            const ips = Array.isArray(info.ips) && info.ips.length ? info.ips : [info.primary_ip || '127.0.0.1'];
+
+            if (ipRow && ipSelect) {
+                if (ips.length > 1) {
+                    ipSelect.innerHTML = '';
+                    ips.forEach(ip => {
+                        const opt = document.createElement('option');
+                        opt.value = ip;
+                        opt.textContent = ip;
+                        ipSelect.appendChild(opt);
+                    });
+                    ipRow.classList.remove('hidden');
+                } else {
+                    ipRow.classList.add('hidden');
+                }
+            }
+
+            this._renderMobileConnectTarget(ips[0], this._mobileConnectPort);
+        } catch (err) {
+            console.error('모바일 연결 정보 조회 오류:', err);
+            if (urlEl) urlEl.textContent = '주소를 불러오지 못했습니다';
+        }
+    },
+
+    _renderMobileConnectTarget(ip, port) {
+        const urlEl = document.getElementById('mobile-connect-url');
+        const qrImg = document.getElementById('mobile-connect-qr-img');
+        const url = `http://${ip}:${port}`;
+        if (urlEl) urlEl.textContent = url;
+        if (qrImg) {
+            qrImg.src = `/api/network/qr?ip=${encodeURIComponent(ip)}&t=${Date.now()}`;
+        }
     },
 
     _openUploadModal(triggerPickerImmediately = false) {

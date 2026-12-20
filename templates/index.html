@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=50">
+    <link rel="stylesheet" href="/static/css/style.css?v=51">
     <link rel="stylesheet" href="/static/css/player.css?v=28">
     <link rel="stylesheet" href="/static/css/dialog.css?v=27">
     <link rel="stylesheet" href="/static/css/context-menu.css?v=27">
@@ -91,6 +91,10 @@
             </nav>
 
             <div class="sidebar-footer">
+                <button class="btn-icon-text" id="btn-mobile-connect" title="같은 Wi-Fi의 폰·아이패드에서 QR로 바로 접속">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                    <span>폰/아이패드 연결</span>
+                </button>
                 <button class="btn-icon-text" id="btn-settings" title="설정">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span>설정</span>
@@ -1014,6 +1018,17 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="settings-section" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
+                    <h4>모바일 · 태블릿 연결</h4>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0;">
+                        <div>
+                            <div style="font-size: 14px; font-weight: 500;">Wi-Fi QR 코드 접속</div>
+                            <div style="font-size: 12px; color: var(--text-tertiary); margin-top: 2px;">같은 Wi-Fi의 아이폰·아이패드에서 카메라로 바로 접속합니다</div>
+                        </div>
+                        <button class="btn-secondary" id="btn-settings-mobile-qr" style="flex-shrink: 0;">QR 코드 보기</button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -1377,6 +1392,41 @@
         </div>
     </div>
 
+    <!-- ═══ 모바일/아이패드 QR 연결 모달 ═══ -->
+    <div id="mobile-connect-overlay" class="dialog-overlay hidden">
+        <div id="mobile-connect-dialog" class="settings-dialog mobile-connect-dialog">
+            <div class="dialog-header-simple">
+                <h3>📱 폰 · 아이패드 연결</h3>
+                <button class="btn-icon" id="btn-close-mobile-connect" title="닫기">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="settings-content mobile-connect-body">
+                <div class="qr-card-frame">
+                    <img id="mobile-connect-qr-img" src="" alt="Mond Play 모바일 접속 QR 코드">
+                </div>
+
+                <div id="mobile-connect-ip-row" class="mobile-connect-ip-row hidden">
+                    <label for="mobile-connect-ip-select">네트워크 주소 선택</label>
+                    <select id="mobile-connect-ip-select" class="sort-select"></select>
+                </div>
+
+                <div class="mobile-connect-url-box">
+                    <code id="mobile-connect-url">불러오는 중...</code>
+                    <button class="btn-secondary mobile-copy-btn" id="btn-copy-mobile-url">복사</button>
+                </div>
+
+                <ol class="mobile-connect-steps">
+                    <li>스마트폰·아이패드를 PC와 <strong>같은 Wi-Fi</strong>에 연결하세요.</li>
+                    <li>기본 카메라로 위 <strong>QR 코드</strong>를 스캔하면 바로 열립니다.</li>
+                    <li>Safari 공유 → <strong>「홈 화면에 추가」</strong>로 앱처럼 실행할 수 있습니다.</li>
+                </ol>
+
+                <p class="mobile-connect-hint">💡 접속이 막힌다면 Windows 방화벽에서 Python(또는 Mond Play)의 개인 네트워크 접근을 허용해 주세요.</p>
+            </div>
+        </div>
+    </div>
+
     <!-- ═══ JavaScript ═══ -->
     <script src="/static/js/color-theme.js?v=32"></script>
     <script src="/static/js/equalizer.js?v=36"></script>
@@ -1388,7 +1438,7 @@
     <script src="/static/js/mini-player.js?v=38"></script>
     <script src="/static/js/stats.js?v=33"></script>
     <script src="/static/js/visualizer.js?v=35"></script>
-    <script src="/static/js/app.js?v=40"></script>
+    <script src="/static/js/app.js?v=41"></script>
     <script src="/static/js/wrapped.js?v=28"></script>
     
     <!-- PWA Service Worker Registration -->

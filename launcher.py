@@ -53,6 +53,7 @@ def main():
     os.makedirs(data_dir, exist_ok=True)
 
     port = find_free_port(5000)
+    os.environ['MONDPLAY_PORT'] = str(port)
 
     # 브라우저 오픈을 별도 스레드에서 (서버 시작 후 1.5초 뒤)
     browser_thread = threading.Thread(target=open_browser, args=(port,), daemon=True)
@@ -64,8 +65,11 @@ def main():
 
     try:
         import app as flask_app
+        local_ips = flask_app._detect_local_ips()
+        primary_ip = local_ips[0] if local_ips else '127.0.0.1'
         print(f"[Mond Play] 서버 시작 — http://localhost:{port}")
-        flask_app.app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
+        print(f"[Mond Play] 모바일 접속 — http://{primary_ip}:{port} (같은 Wi-Fi)")
+        flask_app.app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
     except Exception as e:
         print(f"[Mond Play] 오류 발생: {e}")
         input("엔터를 누르면 종료합니다...")

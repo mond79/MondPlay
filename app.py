@@ -803,6 +803,108 @@ def api_fix_encoding():
     })
 
 
+def _detect_local_ips():
+    """같은 Wi-Fi 기기에서 접속 가능한 로컬 IPv4 주소 목록을 우선순위순으로 반환합니다."""
+    import socket
+    import ipaddress
+
+    candidates = []
+    # 1. 기본 라우팅 인터페이스 IP 감지
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(('8.8.8.8', 80))
+        primary = s.getsockname()[0]
+        s.close()
+        if primary and not primary.startswith('127.'):
+            candidates.append(primary)
+    except Exception:
+        pass
+
+    # 2. 호스트에 바인딩된 모든 IPv4 주소 수집 (Wi-Fi/이더넷/핫스팟 포함)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith('127.') and not ip.startswith('169.254.') and ip not in candidates:
+                candidates.append(ip)
+    except Exception:
+        pass
+
+    if not candidates:
+        return ['127.0.0.1']
+
+    def _ip_priority(ip_str):
+        try:
+            addr = ipaddress.ip_address(ip_str)
+            # 가정/사무실 Wi-Fi 공유기 대역(192.168.x.x) 최우선, 그다음 사설 대역, 그다음 기본 라우트
+            if ip_str.startswith('192.168.'):
+                return (0, candidates.index(ip_str))
+            if addr.is_private:
+                return (1, candidates.index(ip_str))
+            return (2, candidates.index(ip_str))
+        except ValueError:
+            return (3, 999)
+
+    candidates.sort(key=_ip_priority)
+    return candidates
+
+
+def _get_active_port():
+    """현재 Flask 서버가 서비스 중인 포트를 감지합니다."""
+    host_header = request.host or ''
+    if ':' in host_header:
+        port_part = host_header.rsplit(':', 1)[1]
+        if port_part.isdigit():
+            return int(port_part)
+    env_port = os.environ.get('MONDPLAY_PORT', '')
+    if env_port.isdigit():
+        return int(env_port)
+    return 5000
+
+
+@app.route('/api/network/info')
+def api_network_info():
+    """같은 Wi-Fi 모바일/아이패드 접속용 주소 정보 반환"""
+    ips = _detect_local_ips()
+    port = _get_active_port()
+    primary_ip = ips[0]
+    return jsonify({
+        'primary_ip': primary_ip,
+        'ips': ips,
+        'port': port,
+        'url': f'http://{primary_ip}:{port}',
+        'urls': [f'http://{ip}:{port}' for ip in ips]
+    })
+
+
+@app.route('/api/network/qr')
+def api_network_qr():
+    """로컬 접속 URL의 QR 코드 PNG 이미지를 오프라인에서 즉시 생성하여 반환"""
+    import io
+    import qrcode
+
+    ips = _detect_local_ips()
+    port = _get_active_port()
+    requested_ip = (request.args.get('ip') or '').strip()
+    # 보안상 현재 서버의 유효 IP 목록에 포함된 주소만 허용
+    target_ip = requested_ip if requested_ip in ips else ips[0]
+    target_url = f'http://{target_ip}:{port}'
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=10,
+        border=3,
+    )
+    qr.add_data(target_url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color='#111116', back_color='#ffffff').convert('RGB')
+
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    buf.seek(0)
+    return send_file(buf, mimetype='image/png')
+
+
 @app.route('/api/tools/directories')
 def api_get_directories():
     """서버의 디렉토리 목록을 안전하게 반환합니다."""
