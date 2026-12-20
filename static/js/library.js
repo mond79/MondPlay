@@ -462,6 +462,8 @@ const Library = {
         view.classList.remove('hidden');
         document.getElementById('artists-count').textContent = `${this.artists.length}명`;
 
+        this._bindAutoAllArtistImages();
+
         const grid = document.getElementById('artists-grid');
         grid.innerHTML = '';
 
@@ -515,6 +517,37 @@ const Library = {
                 Player.play(shuffled[0], shuffled, 0);
             }
         };
+
+        // 아티스트 프로필 사진 자동 매칭 버튼 바인딩
+        const autoImgBtn = document.getElementById('btn-auto-artist-image');
+        if (autoImgBtn) {
+            autoImgBtn.disabled = false;
+            autoImgBtn.textContent = '✨ 프로필 사진 자동 매칭';
+            autoImgBtn.onclick = async () => {
+                autoImgBtn.disabled = true;
+                autoImgBtn.textContent = '✨ 검색 중...';
+                try {
+                    const matchRes = await fetch(`/api/artists/${encodeURIComponent(artistName)}/auto-image`, {
+                        method: 'POST'
+                    });
+                    const matchData = await matchRes.json();
+                    if (!matchRes.ok || !matchData.success) {
+                        App.showToast(matchData.error || '일치하는 프로필 사진을 찾지 못했습니다');
+                    } else {
+                        window.artistImageCache = Date.now();
+                        const refreshedUrl = `/api/artists/${safeArtistSegment}/image?t=${window.artistImageCache}`;
+                        document.getElementById('artist-hero-bg').style.backgroundImage = `url('${refreshedUrl}')`;
+                        App.showToast(`✨ ${matchData.matched_name || artistName} 프로필 사진을 적용했습니다`);
+                    }
+                } catch (err) {
+                    console.error('아티스트 프로필 자동 매칭 오류:', err);
+                    App.showToast('프로필 사진 자동 매칭 중 오류가 발생했습니다');
+                } finally {
+                    autoImgBtn.disabled = false;
+                    autoImgBtn.textContent = '✨ 프로필 사진 자동 매칭';
+                }
+            };
+        }
 
         // 이미지 업로드 로직 (중복 바인딩을 피하기 위해 요소 복제/교체)
         const uploadBtn = document.getElementById('artist-hero-banner');
@@ -751,6 +784,69 @@ const Library = {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    },
+
+    _autoAllArtistsBound: false,
+
+    _bindAutoAllArtistImages() {
+        if (this._autoAllArtistsBound) return;
+        const btn = document.getElementById('btn-auto-all-artist-images');
+        if (!btn) return;
+        this._autoAllArtistsBound = true;
+
+        btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
+            btn.textContent = '✨ 준비 중...';
+
+            try {
+                const res = await fetch('/api/artists/auto-images-all', { method: 'POST' });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    App.showToast(data.error || '일괄 매칭을 시작할 수 없습니다');
+                    btn.disabled = false;
+                    btn.textContent = '✨ 없는 프로필 일괄 채우기';
+                    return;
+                }
+
+                if (!data.started) {
+                    App.showToast(data.message || '모든 아티스트에 이미 프로필 이미지가 있습니다');
+                    btn.disabled = false;
+                    btn.textContent = '✨ 없는 프로필 일괄 채우기';
+                    return;
+                }
+
+                const pollTimer = setInterval(async () => {
+                    try {
+                        const stRes = await fetch('/api/artists/auto-images-status');
+                        const st = await stRes.json();
+                        if (st.running) {
+                            btn.textContent = `✨ 매칭 중 (${st.current}/${st.total})`;
+                        } else {
+                            clearInterval(pollTimer);
+                            btn.disabled = false;
+                            btn.textContent = '✨ 없는 프로필 일괄 채우기';
+                            window.artistImageCache = Date.now();
+                            App.showToast(`✨ 아티스트 프로필 ${st.matched}명 자동 매칭 완료${st.failed ? ` (${st.failed}명 미매칭)` : ''}`);
+                            const artistsView = document.getElementById('view-artists');
+                            if (artistsView && !artistsView.classList.contains('hidden')) {
+                                this.renderArtists();
+                            }
+                        }
+                    } catch (_) {
+                        clearInterval(pollTimer);
+                        btn.disabled = false;
+                        btn.textContent = '✨ 없는 프로필 일괄 채우기';
+                    }
+                }, 700);
+            } catch (err) {
+                console.error('일괄 아티스트 매칭 오류:', err);
+                App.showToast('일괄 매칭 중 오류가 발생했습니다');
+                btn.disabled = false;
+                btn.textContent = '✨ 없는 프로필 일괄 채우기';
+            }
+        });
     },
 
     // ─── 다중 선택 ───

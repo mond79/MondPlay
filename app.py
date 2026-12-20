@@ -756,12 +756,192 @@ def api_update_artist_bio(artist_name):
     return jsonify({"success": True})
 
 
+def _artist_image_path(artist_name):
+    """아티스트명을 안전한 파일명(URL-safe Base64)으로 변환해 이미지 경로를 반환합니다."""
+    safe_name = base64.urlsafe_b64encode(artist_name.encode('utf-8')).decode('utf-8')
+    return os.path.join(ARTISTS_DIR, f"{safe_name}.jpg")
+
+
+def _itunes_canonical_artist(artist_name, sample_title=''):
+    """한글 아티스트명(지수, 아이유, 어반 자카파 등)의 글로벌 공식 영문 아티스트명을 iTunes에서 조회합니다."""
+    import urllib.request
+
+    terms = [f"{artist_name} {sample_title}".strip(), artist_name] if sample_title else [artist_name]
+    for term in terms:
+        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(term)}&country=US&media=music&entity=song&limit=3"
+        req = urllib.request.Request(url, headers={'User-Agent': 'MondPlay/1.0'})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                items = json.loads(resp.read().decode('utf-8')).get('results', [])
+                if items and items[0].get('artistName'):
+                    return items[0]['artistName'].strip()
+        except Exception:
+            continue
+    return ''
+
+
+def _fetch_and_save_artist_portrait(artist_name):
+    """iTunes 영문명 매핑 + Deezer 1000x1000 아티스트 프로필 사진을 조회·검증해 저장합니다."""
+    import urllib.request
+
+    raw = (artist_name or '').strip()
+    if not raw:
+        return None
+
+    queries = []
+    # 괄호 분리: "태연 (TAEYEON)" -> 영문명 우선
+    m = re.match(r'^(.+?)\s*\((.+?)\)\s*$', raw)
+    if m:
+        p1, p2 = m.group(1).strip(), m.group(2).strip()
+        if sum(c.isascii() for c in p2) >= sum(c.isascii() for c in p1):
+            queries.extend([p2, p1])
+        else:
+            queries.extend([p1, p2])
+    else:
+        queries.append(raw)
+
+    # 순수 ASCII 영문명이 없으면 DB 대표곡 제목을 함께 사용해 iTunes에서 공식 영문명 조회
+    if not any(all(ord(c) < 128 for c in q) for q in queries):
+        sample_title = ''
+        try:
+            artist_songs = db.get_artist_songs(raw)
+            if artist_songs:
+                sample_title = (artist_songs[0].get('title') or '').strip()
+        except Exception:
+            pass
+        canon = _itunes_canonical_artist(raw, sample_title)
+        if canon and canon not in queries:
+            queries.insert(0, canon)
+
+    norm_targets = {re.sub(r'\s+', '', q.lower()) for q in queries if q}
+    exact_hits = []
+    fallback_hits = []
+
+    for q in queries[:2]:
+        url = f"https://api.deezer.com/search/artist?q={urllib.parse.quote(q)}&limit=8"
+        req = urllib.request.Request(url, headers={'User-Agent': 'MondPlay/1.0'})
+        try:
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                items = json.loads(resp.read().decode('utf-8')).get('data', [])
+        except Exception:
+            continue
+
+        for idx, item in enumerate(items):
+            pic = item.get('picture_xl') or item.get('picture_big') or ''
+            if not pic or '/images/artist//' in pic:
+                continue
+            cname = (item.get('name') or '').strip()
+            cnorm = re.sub(r'\s+', '', cname.lower())
+            entry = (int(item.get('nb_fan') or 0), cname, pic)
+            if cnorm in norm_targets:
+                exact_hits.append(entry)
+            elif idx < 2:
+                fallback_hits.append(entry)
+
+    pool = exact_hits if exact_hits else fallback_hits
+    if not pool:
+        return None
+
+    pool.sort(key=lambda x: x[0], reverse=True)
+    _, matched_name, pic_url = pool[0]
+
+    # 이미지 다운로드 및 PIL 검증·JPEG 저장
+    img_req = urllib.request.Request(pic_url, headers={'User-Agent': 'MondPlay/1.0'})
+    with urllib.request.urlopen(img_req, timeout=8) as img_resp:
+        image_bytes = img_resp.read()
+
+    img = Image.open(io.BytesIO(image_bytes)).convert('RGB')
+    img.thumbnail((1000, 1000), Image.Resampling.LANCZOS)
+
+    os.makedirs(ARTISTS_DIR, exist_ok=True)
+    img.save(_artist_image_path(raw), 'JPEG', quality=92)
+    return {'matched_name': matched_name, 'source': 'Deezer'}
+
+
+_artist_auto_state = {
+    'running': False,
+    'current': 0,
+    'total': 0,
+    'matched': 0,
+    'failed': 0,
+    'current_artist': '',
+}
+
+
+@app.route('/api/artists/auto-images-status')
+def api_auto_artist_images_status():
+    """아티스트 프로필 사진 일괄 매칭 진행 상태 반환"""
+    return jsonify(_artist_auto_state)
+
+
+@app.route('/api/artists/auto-images-all', methods=['POST'])
+def api_auto_artist_images_all():
+    """프로필 사진이 비어 있는 모든 아티스트의 이미지를 백그라운드에서 일괄 자동 매칭합니다."""
+    global _artist_auto_state
+    if _artist_auto_state['running']:
+        return jsonify({'error': '이미 아티스트 프로필 자동 매칭이 진행 중입니다'}), 409
+
+    all_artists = db.get_all_artists()
+    missing_artists = [
+        a['artist'] for a in all_artists
+        if a.get('artist') and not os.path.exists(_artist_image_path(a['artist']))
+    ]
+
+    if not missing_artists:
+        return jsonify({'started': False, 'total': 0, 'message': '모든 아티스트에 이미 프로필 이미지가 설정되어 있습니다'})
+
+    def _batch_worker(targets):
+        global _artist_auto_state
+        _artist_auto_state = {
+            'running': True,
+            'current': 0,
+            'total': len(targets),
+            'matched': 0,
+            'failed': 0,
+            'current_artist': '',
+        }
+        for idx, artist_name in enumerate(targets, 1):
+            _artist_auto_state['current'] = idx
+            _artist_auto_state['current_artist'] = artist_name
+            try:
+                res = _fetch_and_save_artist_portrait(artist_name)
+                if res:
+                    _artist_auto_state['matched'] += 1
+                else:
+                    _artist_auto_state['failed'] += 1
+            except Exception as e:
+                print(f"아티스트 프로필 자동 매칭 스킵 [{artist_name}]: {e}")
+                _artist_auto_state['failed'] += 1
+            time.sleep(0.15)
+        _artist_auto_state['running'] = False
+        _artist_auto_state['current_artist'] = ''
+
+    threading.Thread(target=_batch_worker, args=(missing_artists,), daemon=True).start()
+    return jsonify({'started': True, 'total': len(missing_artists)})
+
+
+@app.route('/api/artists/<path:artist_name>/auto-image', methods=['POST'])
+def api_auto_artist_image(artist_name):
+    """단일 아티스트의 고화질 프로필 이미지를 자동으로 찾아 저장합니다."""
+    try:
+        result = _fetch_and_save_artist_portrait(artist_name)
+        if not result:
+            return jsonify({'error': '일치하는 아티스트 프로필 이미지를 찾을 수 없습니다'}), 404
+        return jsonify({
+            'success': True,
+            'matched_name': result['matched_name'],
+            'source': result['source'],
+        })
+    except Exception as e:
+        print(f"아티스트 프로필 자동 매칭 오류 [{artist_name}]: {e}")
+        return jsonify({'error': '프로필 이미지 자동 매칭 중 오류가 발생했습니다'}), 500
+
+
 @app.route('/api/artists/<path:artist_name>/image', methods=['GET'])
 def api_get_artist_image(artist_name):
     """아티스트의 커버 이미지 반환"""
-    safe_name = base64.urlsafe_b64encode(artist_name.encode('utf-8')).decode('utf-8')
-    file_path = os.path.join(ARTISTS_DIR, f"{safe_name}.jpg")
-    
+    file_path = _artist_image_path(artist_name)
+
     if os.path.exists(file_path):
         return send_file(file_path, mimetype='image/jpeg')
     return abort(404)
@@ -783,8 +963,7 @@ def api_upload_artist_image(artist_name):
     except Exception:
         return jsonify({'error': '유효한 이미지 파일이 아닙니다'}), 400
 
-    safe_name = base64.urlsafe_b64encode(artist_name.encode('utf-8')).decode('utf-8')
-    file_path = os.path.join(ARTISTS_DIR, f"{safe_name}.jpg")
+    file_path = _artist_image_path(artist_name)
     img.save(file_path, 'JPEG', quality=90)
     return jsonify({'success': True})
 

@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=55">
+    <link rel="stylesheet" href="/static/css/style.css?v=56">
     <link rel="stylesheet" href="/static/css/player.css?v=28">
     <link rel="stylesheet" href="/static/css/dialog.css?v=27">
     <link rel="stylesheet" href="/static/css/context-menu.css?v=27">
@@ -243,6 +243,9 @@
                     <div class="view-header">
                         <h2>아티스트</h2>
                         <span class="view-count" id="artists-count"></span>
+                        <button type="button" class="btn-secondary btn-artist-auto-match" id="btn-auto-all-artist-images" title="사진이 비어 있는 아티스트의 프로필 이미지를 자동으로 채웁니다 (직접 등록한 사진은 유지)">
+                            ✨ 없는 프로필 일괄 채우기
+                        </button>
                     </div>
                     <div id="artists-grid" class="artists-grid"></div>
                 </div>
@@ -270,6 +273,9 @@
                         </button>
                         <button class="btn-icon btn-shuffle-large" id="btn-shuffle-artist" title="셔플">
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                        </button>
+                        <button type="button" class="btn-secondary btn-artist-auto-match btn-artist-detail-auto" id="btn-auto-artist-image" title="아티스트 프로필 사진 자동 검색 및 적용">
+                            ✨ 프로필 사진 자동 매칭
                         </button>
                     </div>
 
@@ -1576,7 +1582,7 @@
     <script src="/static/js/color-theme.js?v=33"></script>
     <script src="/static/js/equalizer.js?v=36"></script>
     <script src="/static/js/player.js?v=49"></script>
-    <script src="/static/js/library.js?v=39"></script>
+    <script src="/static/js/library.js?v=40"></script>
     <script src="/static/js/context-menu.js?v=38"></script>
     <script src="/static/js/song-info.js?v=36"></script>
     <script src="/static/js/playlist.js?v=33"></script>
