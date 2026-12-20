@@ -1,0 +1,203 @@
+name: Build & Release Mond Play (Windows + macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '빌드 버전 (예: 1.0.1)'
+        required: false
+        default: '1.0.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          } else {
+            $v = "${{ github.event.inputs.version || '1.0.1' }}".TrimStart('v')
+          }
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build MondPlay.exe with PyInstaller
+        run: python -m PyInstaller --clean --noconfirm MondPlay.spec
+
+      - name: Smoke test built Windows binary
+        shell: pwsh
+        run: |
+          $env:MONDPLAY_NO_BROWSER = "1"
+          $env:MONDPLAY_NO_TRAY = "1"
+          $proc = Start-Process -FilePath "dist\MondPlay\MondPlay.exe" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:5000/" -UseBasicParsing -TimeoutSec 3
+                if ($r.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+            }
+            if (-not $ready) { throw "Windows MondPlay.exe failed to start on port 5000" }
+            $songs = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/songs"
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/library/health"
+            $watch = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/watcher/status"
+            $qr = Invoke-WebRequest -Uri "http://127.0.0.1:5000/api/network/qr" -UseBasicParsing
+            if ($qr.StatusCode -ne 200 -or $qr.RawContentLength -lt 200) { throw "QR endpoint failed" }
+            Write-Host "Windows smoke test PASSED! health.total_songs=$($health.total_songs), watch.enabled=$($watch.enabled), qr_bytes=$($qr.RawContentLength)"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found"
+          }
+
+      - name: Compile Windows Installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=${{ steps.ver.outputs.version }}" "installer.iss"
+          Get-ChildItem installer_output
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mondplay-windows
+          path: installer_output/MondPlay_Setup_v*.exe
+
+  build-macos:
+    name: Build macOS App (.zip)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="${{ github.event.inputs.version || '1.0.1' }}"
+            V="${V#v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pyobjc-framework-Cocoa
+
+      - name: Generate native macOS .icns icon
+        run: |
+          mkdir -p mondplay.iconset
+          for size in 16 32 128 256; do
+            sips -z $size $size static/img/icon-512.png --out "mondplay.iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z $double $double static/img/icon-512.png --out "mondplay.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          cp static/img/icon-512.png mondplay.iconset/icon_512x512.png
+          iconutil -c icns mondplay.iconset -o static/img/mondplay.icns
+          rm -rf mondplay.iconset
+
+      - name: Build MondPlay.app with PyInstaller
+        run: python -m PyInstaller --clean --noconfirm MondPlay.spec
+
+      - name: Smoke test built macOS MondPlay.app binary
+        run: |
+          MONDPLAY_NO_BROWSER=1 MONDPLAY_NO_TRAY=1 ./dist/MondPlay.app/Contents/MacOS/MondPlay &
+          APP_PID=$!
+          trap 'kill -9 $APP_PID 2>/dev/null || true' EXIT
+
+          READY=0
+          for i in $(seq 1 30); do
+            sleep 1
+            if curl -fsS http://127.0.0.1:5000/ >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "macOS MondPlay.app failed to start on port 5000"
+            exit 1
+          fi
+
+          curl -fsS http://127.0.0.1:5000/api/songs | grep -q '^\['
+          curl -fsS http://127.0.0.1:5000/api/library/health | grep -q '"total_songs"'
+          curl -fsS http://127.0.0.1:5000/api/watcher/status | grep -q '"enabled"'
+          curl -fsS http://127.0.0.1:5000/api/network/qr -o /tmp/qr_test.png
+          python3 -c "d=open('/tmp/qr_test.png','rb').read(); assert d[:4]==b'\x89PNG' and len(d)>200, len(d); print('macOS smoke test PASSED! qr_bytes=', len(d))"
+
+      - name: Package MondPlay.app into zip
+        run: |
+          OUT="MondPlay_macOS_v${{ steps.ver.outputs.version }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "dist/MondPlay.app" "$OUT"
+          ls -lh "$OUT"
+
+      - name: Upload macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mondplay-macos
+          path: MondPlay_macOS_v*.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Mond Play ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ### 다운로드 안내
+            - **Windows:** `MondPlay_Setup_v*.exe` 실행 (Python 설치 불필요, 시계 옆 시스템 트레이에서 열기/종료 지원)
+              - 개인 서명 없는 오픈소스 설치파일이므로 *Windows의 PC 보호* 창이 뜨면 **`추가 정보` → `실행`**을 눌러주세요.
+            - **macOS (베타 · 자동 빌드 스모크 테스트 통과):** `MondPlay_macOS_v*.zip` 압축 해제 후 `MondPlay.app` 실행 (상단 메뉴바 아이콘에서 열기/종료 지원)
+              - 처음 실행 시 *확인되지 않은 개발자* 경고가 뜨면 `MondPlay.app` **우클릭 → 열기** (또는 터미널에서 `xattr -cr MondPlay.app`)로 실행해 주세요.
+              - 맥 실기에서 발견되는 이슈나 피드백은 GitHub Issues로 알려주시면 바로 반영하겠습니다.
+            - **Linux / 소스 직접 실행:** 저장소 클론 후 `./run.sh` 실행
+          files: release-assets/*

@@ -1,6 +1,6 @@
 """
-Mond Play — Windows 실행 런처
-exe로 패키징될 때 경로 문제를 처리하고, 브라우저를 자동으로 열어줍니다.
+Mond Play — 크로스플랫폼 실행 런처 (Windows / macOS / Linux)
+패키징(PyInstaller) 경로 처리, 시스템 트레이 아이콘, 브라우저 자동 실행 및 깔끔한 종료를 담당합니다.
 """
 
 import sys
@@ -9,6 +9,7 @@ import threading
 import webbrowser
 import time
 import socket
+import subprocess
 
 
 def get_base_dir():
@@ -21,59 +22,168 @@ def get_base_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def get_data_dir(base_dir):
+    """OS별 표준 사용자 데이터 저장 경로를 반환합니다."""
+    if not getattr(sys, 'frozen', False):
+        return os.path.join(base_dir, 'data')
+
+    if os.name == 'nt':
+        appdata = os.environ.get('APPDATA', os.path.expanduser('~'))
+        return os.path.join(appdata, 'MondPlay')
+    if sys.platform == 'darwin':
+        return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'MondPlay')
+
+    xdg_data = os.environ.get('XDG_DATA_HOME', os.path.join(os.path.expanduser('~'), '.local', 'share'))
+    return os.path.join(xdg_data, 'MondPlay')
+
+
 def find_free_port(start=5000):
     """사용 가능한 포트 찾기 (5000번이 사용 중이면 다음 번호로)"""
     for port in range(start, start + 100):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(('localhost', port)) != 0:
+            if s.connect_ex(('127.0.0.1', port)) != 0:
                 return port
     return start
 
 
-def open_browser(port, delay=1.5):
+def open_browser(port, delay=1.2):
     """서버가 준비된 후 브라우저 자동 오픈"""
     time.sleep(delay)
     webbrowser.open(f'http://localhost:{port}')
 
 
+def copy_to_clipboard(text):
+    """추가 의존성 없이 OS 기본 클립보드에 주소를 복사합니다."""
+    try:
+        if os.name == 'nt':
+            flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            subprocess.run(
+                ['clip'],
+                input=text.encode('utf-16le'),
+                check=True,
+                creationflags=flags,
+            )
+            return True
+        if sys.platform == 'darwin':
+            subprocess.run(['pbcopy'], input=text.encode('utf-8'), check=True)
+            return True
+        subprocess.run(['xclip', '-selection', 'clipboard'], input=text.encode('utf-8'), check=True)
+        return True
+    except Exception:
+        return False
+
+
+def load_tray_icon(base_dir):
+    """시스템 트레이용 Mond Play 아이콘 이미지를 로드합니다."""
+    from PIL import Image, ImageDraw
+
+    candidates = [
+        os.path.join(base_dir, 'static', 'img', 'icon-192.png'),
+        os.path.join(base_dir, 'static', 'img', 'mondplay.ico'),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                img = Image.open(path).convert('RGBA')
+                img.thumbnail((64, 64), Image.Resampling.LANCZOS)
+                return img
+            except Exception:
+                pass
+
+    # 폴백 아이콘
+    img = Image.new('RGBA', (64, 64), (20, 20, 28, 255))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((10, 10, 54, 54), fill=(252, 60, 68, 255))
+    return img
+
+
+def run_with_tray(base_dir, port, mobile_url, server):
+    """시스템 트레이 아이콘을 띄우고, 종료 메뉴 클릭 시 서버를 깔끔하게 내립니다."""
+    try:
+        import pystray
+        from pystray import MenuItem as Item
+    except Exception:
+        return False
+
+    local_url = f'http://localhost:{port}'
+
+    def on_open(icon, item):
+        webbrowser.open(local_url)
+
+    def on_copy_mobile(icon, item):
+        copy_to_clipboard(mobile_url)
+
+    def on_quit(icon, item):
+        icon.stop()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    try:
+        icon_image = load_tray_icon(base_dir)
+        menu = pystray.Menu(
+            Item(f'Mond Play 열기 (:{port})', on_open, default=True),
+            Item(f'모바일 주소 복사 ({mobile_url})', on_copy_mobile),
+            pystray.Menu.SEPARATOR,
+            Item('Mond Play 종료', on_quit),
+        )
+        tray = pystray.Icon('MondPlay', icon_image, f'Mond Play (:{port})', menu)
+        tray.run()
+        return True
+    except Exception as e:
+        print(f"[Mond Play] 트레이 초기화 생략: {e}")
+        return False
+
+
 def main():
-    # 베이스 디렉토리를 Flask가 찾을 수 있도록 환경변수에 설정
     base_dir = get_base_dir()
     os.environ['MONDPLAY_BASE_DIR'] = base_dir
 
-    # 데이터 디렉토리:
-    #   - exe 설치 버전: %APPDATA%\MondPlay  (C:\Users\사용자\AppData\Roaming\MondPlay)
-    #   - 개발 모드:      프로젝트 루트의 data/ 폴더
-    if getattr(sys, 'frozen', False):
-        appdata = os.environ.get('APPDATA', os.path.expanduser('~'))
-        data_dir = os.path.join(appdata, 'MondPlay')
-    else:
-        data_dir = os.path.join(base_dir, 'data')
+    data_dir = get_data_dir(base_dir)
     os.environ['MONDPLAY_DATA_DIR'] = data_dir
     os.makedirs(data_dir, exist_ok=True)
 
     port = find_free_port(5000)
     os.environ['MONDPLAY_PORT'] = str(port)
 
-    # 브라우저 오픈을 별도 스레드에서 (서버 시작 후 1.5초 뒤)
-    browser_thread = threading.Thread(target=open_browser, args=(port,), daemon=True)
-    browser_thread.start()
-
-    # Flask 앱 임포트 및 실행
-    # 경로 설정 후에 임포트해야 함
     sys.path.insert(0, base_dir)
 
     try:
+        from werkzeug.serving import make_server
         import app as flask_app
+
         local_ips = flask_app._detect_local_ips()
         primary_ip = local_ips[0] if local_ips else '127.0.0.1'
+        mobile_url = f'http://{primary_ip}:{port}'
+
         print(f"[Mond Play] 서버 시작 — http://localhost:{port}")
-        print(f"[Mond Play] 모바일 접속 — http://{primary_ip}:{port} (같은 Wi-Fi)")
+        print(f"[Mond Play] 모바일 접속 — {mobile_url} (같은 Wi-Fi)")
+
         flask_app.start_folder_watcher()
-        flask_app.app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
+        server = make_server('0.0.0.0', port, flask_app.app, threaded=True)
+
+        # 백그라운드 스레드에서 Flask 서버 구동
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        # 브라우저 자동 열기 (CI 스모크 테스트 시 MONDPLAY_NO_BROWSER=1로 비활성화 가능)
+        if os.environ.get('MONDPLAY_NO_BROWSER') != '1':
+            threading.Thread(target=open_browser, args=(port,), daemon=True).start()
+
+        # 메인 스레드에서 시스템 트레이 실행 (종료 클릭 시 server.shutdown 호출)
+        disable_tray = os.environ.get('MONDPLAY_NO_TRAY') == '1'
+        tray_started = False if disable_tray else run_with_tray(base_dir, port, mobile_url, server)
+        if not tray_started:
+            # 헤드리스 환경 등 트레이 미지원 시 서버 유지
+            try:
+                server_thread.join()
+            except KeyboardInterrupt:
+                server.shutdown()
+        else:
+            server.shutdown()
+            server.server_close()
     except Exception as e:
         print(f"[Mond Play] 오류 발생: {e}")
-        input("엔터를 누르면 종료합니다...")
+        if sys.stdin and sys.stdin.isatty():
+            input("엔터를 누르면 종료합니다...")
 
 
 if __name__ == '__main__':

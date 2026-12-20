@@ -2,9 +2,10 @@
 
 > "방치된 로컬 음원 폴더에 Spotify와 Apple Music의 영혼을 불어넣다."
 
-### ⬇️ Windows 원클릭 설치파일 바로 다운로드 (Python 설치 불필요)
-- **[MondPlay_Setup_v1.0.0.exe 바로 다운로드 (약 24MB)](https://github.com/mond79/MusicPlay/releases/download/v1.0.0/MondPlay_Setup_v1.0.0.exe)** · [전체 릴리스 보기](https://github.com/mond79/MusicPlay/releases/latest)
-- 개인 서명이 없는 오픈소스 설치파일이므로 실행 시 *Windows의 PC 보호* 창이 뜨면 **`추가 정보` → `실행`**을 눌러 진행해 주세요.
+### ⬇️ 원클릭 다운로드 (Windows · macOS · Python 설치 불필요)
+- **Windows 설치파일:** [최신 릴리스 다운로드 (MondPlay_Setup.exe)](https://github.com/mond79/MusicPlay/releases/latest) *(개인 서명 미포함 — Windows PC 보호 창이 뜨면 **`추가 정보` → `실행`**)*
+- **macOS 앱:** [최신 릴리스에서 `MondPlay_macOS.zip` 다운로드](https://github.com/mond79/MusicPlay/releases/latest) *(처음 실행 시 **`우클릭` → `열기`**)*
+- **트레이 아이콘 지원:** Windows 시계 옆 시스템 트레이 / macOS 상단 메뉴바에서 브라우저 다시 열기·모바일 주소 복사·완전 종료를 바로 제어할 수 있습니다.
 
 기존의 데스크톱 로컬(MP3) 플레이어들은 대부분 디자인이 올드하거나 모바일 연동이 불편했습니다. 반면 아름다운 경험을 제공하는 최신 스트리밍 앱(Spotify, Apple Music)들은 내 하드디스크에 있는 음원을 자유롭게 관리해주지 못합니다.
 
@@ -113,14 +114,16 @@ pip install -r requirements.txt
 run.bat 파일을 더블클릭
 ```
 
-**또는 터미널에서 직접 실행**
+**macOS / Linux (원클릭 실행)**
 ```bash
-python app.py
+chmod +x run.sh
+./run.sh
 ```
 
-**Windows 설치 런처 모드 (자동 포트 탐색 + 브라우저 자동 실행)**
+**또는 터미널에서 직접 실행 (전 OS 공통)**
 ```bash
 python launcher.py
+# 개발 서버 모드: python app.py
 ```
 
 ### 4. PC 및 모바일 접속
