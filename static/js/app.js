@@ -32,6 +32,7 @@ const App = {
         appEl.style.transition = 'opacity 0.35s ease';
 
         // 모듈 초기화
+        ColorTheme.init();
         Player.init();
         Equalizer.init();
         MiniPlayer.init();
@@ -43,6 +44,7 @@ const App = {
         // 네비게이션 바인딩
         this._bindNavigation();
         this._bindSettings();
+        this._bindAppearanceSettings();
         this._bindSearch();
         this._bindMusicUpload();
         this._bindMobileConnect();
@@ -1248,6 +1250,66 @@ const App = {
             console.error('보관함 정리 오류:', err);
             this.showToast(err.message || '정리 중 오류가 발생했습니다');
             this._updateHealthFooter();
+        }
+    },
+
+    // ─── 화면 및 테마 설정 ───
+
+    _bindAppearanceSettings() {
+        const themeGrid = document.getElementById('theme-mode-grid');
+        const accentRow = document.getElementById('accent-swatch-row');
+
+        const syncActive = () => {
+            if (themeGrid) {
+                themeGrid.querySelectorAll('.theme-mode-card').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.themeOption === ColorTheme.theme);
+                });
+            }
+            if (accentRow) {
+                accentRow.querySelectorAll('.accent-swatch-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.accentOption === ColorTheme.accentMode);
+                });
+            }
+        };
+
+        syncActive();
+
+        const themeLabels = {
+            dark: '다크 모드',
+            oled: 'OLED 블랙 모드',
+            light: '라이트 모드',
+        };
+        const accentLabels = {
+            auto: '자동 (커버 연동)',
+            coral: '코랄 레드',
+            blue: '오션 블루',
+            emerald: '에메랄드',
+            purple: '로열 퍼플',
+            amber: '앰버 골드',
+        };
+
+        if (themeGrid) {
+            themeGrid.querySelectorAll('.theme-mode-card').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const nextTheme = btn.dataset.themeOption;
+                    if (!nextTheme) return;
+                    ColorTheme.setTheme(nextTheme);
+                    syncActive();
+                    this.showToast(`🎨 ${themeLabels[nextTheme] || nextTheme}로 전환했습니다`);
+                });
+            });
+        }
+
+        if (accentRow) {
+            accentRow.querySelectorAll('.accent-swatch-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const nextAccent = btn.dataset.accentOption;
+                    if (!nextAccent) return;
+                    ColorTheme.setAccentMode(nextAccent);
+                    syncActive();
+                    this.showToast(`✨ 포인트 컬러: ${accentLabels[nextAccent] || nextAccent}`);
+                });
+            });
         }
     },
 

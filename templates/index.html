@@ -5,11 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="description" content="로컬 음원 파일을 위한 프리미엄 뮤직 플레이어 — Mond Play">
     <title>Mond Play</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('mondplay_theme') || 'dark';
+                if (t !== 'dark' && t !== 'oled' && t !== 'light') t = 'dark';
+                document.documentElement.dataset.theme = t;
+                document.documentElement.dataset.accent = localStorage.getItem('mondplay_accent') || 'auto';
+            } catch (e) {}
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=53">
+    <link rel="stylesheet" href="/static/css/style.css?v=55">
     <link rel="stylesheet" href="/static/css/player.css?v=28">
     <link rel="stylesheet" href="/static/css/dialog.css?v=27">
     <link rel="stylesheet" href="/static/css/context-menu.css?v=27">
@@ -1039,6 +1049,73 @@
                 </div>
 
                 <div class="settings-section" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
+                    <h4>화면 및 테마</h4>
+                    <p class="settings-desc" style="margin-bottom: 6px;">기기별 취향에 맞춰 다크·OLED 블랙·라이트 화면과 포인트 컬러를 선택하세요.</p>
+                    <div class="theme-mode-grid" id="theme-mode-grid" role="radiogroup" aria-label="화면 테마 선택">
+                        <button type="button" class="theme-mode-card active" data-theme-option="dark">
+                            <div class="theme-preview preview-dark">
+                                <div class="theme-preview-side"></div>
+                                <div class="theme-preview-main">
+                                    <div class="theme-preview-bar"></div>
+                                    <div class="theme-preview-bar short"></div>
+                                </div>
+                            </div>
+                            <span class="theme-mode-name">다크 (기본)</span>
+                        </button>
+                        <button type="button" class="theme-mode-card" data-theme-option="oled">
+                            <div class="theme-preview preview-oled">
+                                <div class="theme-preview-side"></div>
+                                <div class="theme-preview-main">
+                                    <div class="theme-preview-bar"></div>
+                                    <div class="theme-preview-bar short"></div>
+                                </div>
+                            </div>
+                            <span class="theme-mode-name">OLED 블랙</span>
+                        </button>
+                        <button type="button" class="theme-mode-card" data-theme-option="light">
+                            <div class="theme-preview preview-light">
+                                <div class="theme-preview-side"></div>
+                                <div class="theme-preview-main">
+                                    <div class="theme-preview-bar"></div>
+                                    <div class="theme-preview-bar short"></div>
+                                </div>
+                            </div>
+                            <span class="theme-mode-name">라이트</span>
+                        </button>
+                    </div>
+
+                    <div style="margin-top: 14px;">
+                        <div style="font-size: 13px; font-weight: 500; color: var(--text-primary);">포인트 컬러</div>
+                        <div class="accent-swatch-row" id="accent-swatch-row" role="radiogroup" aria-label="포인트 컬러 선택">
+                            <button type="button" class="accent-swatch-btn active" data-accent-option="auto">
+                                <span class="accent-swatch-dot dot-auto"></span>
+                                <span>자동 (커버 연동)</span>
+                            </button>
+                            <button type="button" class="accent-swatch-btn" data-accent-option="coral">
+                                <span class="accent-swatch-dot" style="background: #fc3c44;"></span>
+                                <span>코랄 레드</span>
+                            </button>
+                            <button type="button" class="accent-swatch-btn" data-accent-option="blue">
+                                <span class="accent-swatch-dot" style="background: #0a84ff;"></span>
+                                <span>오션 블루</span>
+                            </button>
+                            <button type="button" class="accent-swatch-btn" data-accent-option="emerald">
+                                <span class="accent-swatch-dot" style="background: #22c55e;"></span>
+                                <span>에메랄드</span>
+                            </button>
+                            <button type="button" class="accent-swatch-btn" data-accent-option="purple">
+                                <span class="accent-swatch-dot" style="background: #a855f7;"></span>
+                                <span>로열 퍼플</span>
+                            </button>
+                            <button type="button" class="accent-swatch-btn" data-accent-option="amber">
+                                <span class="accent-swatch-dot" style="background: #f59e0b;"></span>
+                                <span>앰버 골드</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-section" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
                     <h4>모바일 · 태블릿 연결</h4>
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0;">
                         <div>
@@ -1496,17 +1573,17 @@
     </div>
 
     <!-- ═══ JavaScript ═══ -->
-    <script src="/static/js/color-theme.js?v=32"></script>
+    <script src="/static/js/color-theme.js?v=33"></script>
     <script src="/static/js/equalizer.js?v=36"></script>
     <script src="/static/js/player.js?v=49"></script>
-    <script src="/static/js/library.js?v=38"></script>
+    <script src="/static/js/library.js?v=39"></script>
     <script src="/static/js/context-menu.js?v=38"></script>
     <script src="/static/js/song-info.js?v=36"></script>
     <script src="/static/js/playlist.js?v=33"></script>
     <script src="/static/js/mini-player.js?v=38"></script>
     <script src="/static/js/stats.js?v=34"></script>
     <script src="/static/js/visualizer.js?v=35"></script>
-    <script src="/static/js/app.js?v=44"></script>
+    <script src="/static/js/app.js?v=45"></script>
     <script src="/static/js/wrapped.js?v=29"></script>
     
     <!-- PWA Service Worker Registration -->

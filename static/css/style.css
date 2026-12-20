@@ -3,34 +3,37 @@
    Premium Local Music Player
    ═══════════════════════════════════ */
 
-/* ─── CSS 변수 ─── */
-:root {
-    --bg-primary: #000000;
-    --bg-secondary: #0d0d0d;
-    --bg-tertiary: #1a1a1a;
-    --bg-elevated: #1c1c1e;
+/* ─── CSS 변수 (기본: 다크 모드) ─── */
+:root,
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-primary: #111115;
+    --bg-secondary: #17171c;
+    --bg-tertiary: #222229;
+    --bg-elevated: #23232b;
     --bg-hover: rgba(255, 255, 255, 0.06);
-    --bg-active: rgba(255, 255, 255, 0.1);
+    --bg-active: rgba(255, 255, 255, 0.11);
 
     --surface: rgba(255, 255, 255, 0.05);
-    --surface-hover: rgba(255, 255, 255, 0.08);
-    --surface-active: rgba(255, 255, 255, 0.12);
+    --surface-hover: rgba(255, 255, 255, 0.09);
+    --surface-active: rgba(255, 255, 255, 0.13);
 
     --text-primary: #ffffff;
-    --text-secondary: rgba(255, 255, 255, 0.55);
-    --text-tertiary: rgba(255, 255, 255, 0.35);
-    --text-muted: rgba(255, 255, 255, 0.25);
+    --text-secondary: rgba(255, 255, 255, 0.62);
+    --text-tertiary: rgba(255, 255, 255, 0.40);
+    --text-muted: rgba(255, 255, 255, 0.28);
 
     --accent: #fc3c44;
     --accent-hover: #ff5c64;
     --accent-glow: rgba(252, 60, 68, 0.3);
     --accent-subtle: rgba(252, 60, 68, 0.15);
 
-    --border: rgba(255, 255, 255, 0.08);
-    --border-light: rgba(255, 255, 255, 0.12);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-light: rgba(255, 255, 255, 0.14);
     --border-focus: rgba(252, 60, 68, 0.5);
 
     --danger: #ff453a;
+    --error: #ff453a;
     --success: #30d158;
     --warning: #ffd60a;
 
@@ -57,6 +60,61 @@
     /* 동적 색상 (JS에서 업데이트) */
     --dynamic-color: #fc3c44;
     --dynamic-color-dim: rgba(252, 60, 68, 0.15);
+}
+
+/* ─── OLED 퓨어 블랙 테마 ─── */
+:root[data-theme="oled"] {
+    color-scheme: dark;
+    --bg-primary: #000000;
+    --bg-secondary: #070709;
+    --bg-tertiary: #121216;
+    --bg-elevated: #141418;
+    --bg-hover: rgba(255, 255, 255, 0.06);
+    --bg-active: rgba(255, 255, 255, 0.10);
+
+    --surface: rgba(255, 255, 255, 0.04);
+    --surface-hover: rgba(255, 255, 255, 0.08);
+    --surface-active: rgba(255, 255, 255, 0.12);
+
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.58);
+    --text-tertiary: rgba(255, 255, 255, 0.36);
+    --text-muted: rgba(255, 255, 255, 0.24);
+
+    --border: rgba(255, 255, 255, 0.08);
+    --border-light: rgba(255, 255, 255, 0.13);
+}
+
+/* ─── 라이트 테마 ─── */
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg-primary: #f5f5f7;
+    --bg-secondary: #ebebf0;
+    --bg-tertiary: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-hover: rgba(0, 0, 0, 0.05);
+    --bg-active: rgba(0, 0, 0, 0.09);
+
+    --surface: rgba(0, 0, 0, 0.04);
+    --surface-hover: rgba(0, 0, 0, 0.07);
+    --surface-active: rgba(0, 0, 0, 0.11);
+
+    --text-primary: #1d1d1f;
+    --text-secondary: rgba(29, 29, 31, 0.68);
+    --text-tertiary: rgba(29, 29, 31, 0.48);
+    --text-muted: rgba(29, 29, 31, 0.34);
+
+    --border: rgba(0, 0, 0, 0.09);
+    --border-light: rgba(0, 0, 0, 0.14);
+
+    --danger: #d92d20;
+    --error: #d92d20;
+    --success: #16a34a;
+    --warning: #d97706;
+
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.07);
+    --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.12);
+    --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
 
 /* ─── 리셋 ─── */
@@ -4513,6 +4571,305 @@ input[type="search"]::-webkit-search-cancel-button {
 .auto-watch-badge.is-active {
     background: rgba(52, 199, 89, 0.16);
     color: #4cd964;
+}
+
+/* ─── 화면 테마 & 포인트 컬러 선택 UI ─── */
+.theme-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.theme-mode-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease;
+}
+
+.theme-mode-card:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-light);
+    transform: translateY(-1px);
+}
+
+.theme-mode-card.active {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+}
+
+.theme-preview {
+    width: 100%;
+    height: 44px;
+    border-radius: 8px;
+    border: 1px solid rgba(128, 128, 140, 0.25);
+    display: flex;
+    overflow: hidden;
+}
+
+.theme-preview-side {
+    width: 30%;
+    height: 100%;
+}
+
+.theme-preview-main {
+    flex: 1;
+    height: 100%;
+    padding: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    justify-content: center;
+}
+
+.theme-preview-bar {
+    height: 5px;
+    border-radius: 3px;
+    width: 72%;
+}
+
+.theme-preview-bar.short {
+    width: 46%;
+    opacity: 0.55;
+}
+
+.theme-preview.preview-dark .theme-preview-side { background: #18181f; }
+.theme-preview.preview-dark .theme-preview-main { background: #111116; }
+.theme-preview.preview-dark .theme-preview-bar { background: rgba(255, 255, 255, 0.72); }
+
+.theme-preview.preview-oled .theme-preview-side { background: #070709; }
+.theme-preview.preview-oled .theme-preview-main { background: #000000; }
+.theme-preview.preview-oled .theme-preview-bar { background: rgba(255, 255, 255, 0.85); }
+
+.theme-preview.preview-light .theme-preview-side { background: #e8e8ee; }
+.theme-preview.preview-light .theme-preview-main { background: #ffffff; }
+.theme-preview.preview-light .theme-preview-bar { background: rgba(29, 29, 31, 0.72); }
+
+.theme-mode-name {
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.accent-swatch-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.accent-swatch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 11px 6px 7px;
+    border-radius: 999px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+
+.accent-swatch-btn:hover {
+    border-color: var(--border-light);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+}
+
+.accent-swatch-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.accent-swatch-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.accent-swatch-dot.dot-auto {
+    background: conic-gradient(#fc3c44, #ff9f0a, #30d158, #0a84ff, #bf5af2, #fc3c44);
+}
+
+/* ─── OLED 퓨어 블랙 세부 표면 오버라이드 ─── */
+.song-mini-cover.is-default-cover {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 4px;
+    object-fit: contain;
+}
+
+:root[data-theme="oled"] #sidebar {
+    background: rgba(4, 4, 6, 0.94);
+}
+
+:root[data-theme="oled"] .queue-panel {
+    background: rgba(4, 4, 6, 0.96);
+}
+
+:root[data-theme="oled"] #player-bar {
+    background: rgba(4, 4, 6, 0.95);
+}
+
+/* ─── 라이트 테마 세부 표면·대비 오버라이드 ─── */
+:root[data-theme="light"] #dynamic-bg {
+    opacity: 0.15;
+}
+
+:root[data-theme="light"] #sidebar {
+    background: rgba(242, 242, 247, 0.88);
+    border-right: 1px solid var(--border);
+}
+
+:root[data-theme="light"] .queue-panel {
+    background: rgba(248, 248, 251, 0.94);
+    border-left: 1px solid var(--border);
+}
+
+:root[data-theme="light"] #player-bar {
+    background: rgba(255, 255, 255, 0.90);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="light"] .btn-play:hover {
+    background: #000000;
+}
+
+:root[data-theme="light"] .dialog-overlay {
+    background: rgba(15, 23, 42, 0.38);
+}
+
+:root[data-theme="light"] .selection-bar {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: var(--border-light);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="light"] .eq-preset-select {
+    color-scheme: light;
+}
+
+:root[data-theme="light"] .eq-preset-select option {
+    background: #ffffff;
+    color: #1d1d1f;
+}
+
+:root[data-theme="light"] .health-group-card,
+:root[data-theme="light"] .auto-watch-row,
+:root[data-theme="light"] .mobile-connect-url-box,
+:root[data-theme="light"] .mobile-connect-hint,
+:root[data-theme="light"] .health-tab-card {
+    background: rgba(0, 0, 0, 0.025);
+    border-color: var(--border);
+}
+
+:root[data-theme="light"] .health-group-header {
+    background: rgba(0, 0, 0, 0.04);
+    border-bottom-color: var(--border);
+}
+
+:root[data-theme="light"] .health-row {
+    border-bottom-color: rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="light"] .health-total-badge,
+:root[data-theme="light"] .health-badge-fmt,
+:root[data-theme="light"] .auto-watch-badge {
+    background: rgba(0, 0, 0, 0.06);
+    color: var(--text-secondary);
+}
+
+:root[data-theme="light"] .health-badge-keep,
+:root[data-theme="light"] .auto-watch-badge.is-active {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+}
+
+:root[data-theme="light"] .health-badge-dup {
+    background: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+}
+
+:root[data-theme="light"] .health-badge-missing {
+    background: rgba(217, 45, 32, 0.12);
+    color: #c81e1e;
+}
+
+:root[data-theme="light"] .health-tab-card.active {
+    background: var(--accent-subtle);
+    border-color: var(--accent);
+}
+
+:root[data-theme="light"] .upload-modal-dropzone,
+:root[data-theme="light"] .upload-file-list,
+:root[data-theme="light"] .upload-progress-box {
+    background: rgba(0, 0, 0, 0.025);
+    border-color: var(--border);
+}
+
+:root[data-theme="light"] .music-drop-overlay {
+    background: rgba(245, 245, 247, 0.84);
+}
+
+:root[data-theme="light"] .music-drop-card {
+    background: #ffffff;
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+:root[data-theme="light"] .artist-hero-gradient {
+    background: linear-gradient(180deg, rgba(245, 245, 247, 0.15) 0%, rgba(245, 245, 247, 0.88) 72%, var(--bg-primary) 100%);
+}
+
+/* 시네마틱 풀스크린 및 연말 결산은 라이트 모드에서도 몰입형 다크 유지 */
+:root[data-theme="light"] #visualizer-overlay,
+:root[data-theme="light"] #wrapped-overlay {
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.65);
+    --text-tertiary: rgba(255, 255, 255, 0.42);
+    --border: rgba(255, 255, 255, 0.12);
+    --surface: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+@media (max-width: 1024px) {
+    :root[data-theme="light"] #mobile-nav {
+        background: rgba(255, 255, 255, 0.94) !important;
+        border-top: 1px solid var(--border);
+    }
+
+    :root[data-theme="light"] #player-bar.mobile-expanded {
+        background: rgba(248, 248, 252, 0.98) !important;
+    }
+
+    :root[data-theme="light"] .queue-panel {
+        background: rgba(248, 248, 252, 0.98) !important;
+    }
+
+    :root[data-theme="oled"] #mobile-nav {
+        background: rgba(4, 4, 6, 0.96) !important;
+    }
+
+    :root[data-theme="oled"] #player-bar.mobile-expanded,
+    :root[data-theme="oled"] .queue-panel {
+        background: rgba(0, 0, 0, 0.98) !important;
+    }
 }
 
 @media (max-width: 768px) {

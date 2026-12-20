@@ -9,6 +9,7 @@ const Library = {
     artists: [],
     selectedSongs: [],      // 다중 선택된 곡 배열
     lastClickedIndex: -1,   // Shift+Click 범위 선택용
+    _defaultCoverSvg: "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M16 27V13.5l12-2.5V24' fill='none' stroke='%238e8e93' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13.5' cy='27' r='3' fill='none' stroke='%238e8e93' stroke-width='2.1'/%3E%3Ccircle cx='25.5' cy='24.5' r='3' fill='none' stroke='%238e8e93' stroke-width='2.1'/%3E%3C/svg%3E",
 
     async loadSongs() {
         try {
@@ -81,8 +82,9 @@ const Library = {
                 : '';
             cols += `
                 <div class="song-title-cell">
-                    <img class="song-mini-cover lazy-cover" data-src="/api/songs/${song.id}/cover" alt=""
-                         onerror="this.style.background='var(--surface)'; this.removeAttribute('src');">
+                    <img class="song-mini-cover lazy-cover" src="${this._defaultCoverSvg}" data-src="/api/songs/${song.id}/cover" alt=""
+                         onload="if(this.src.indexOf('/api/')!==-1)this.classList.remove('is-default-cover');"
+                         onerror="this.onerror=null; this.src=Library._defaultCoverSvg; this.classList.add('is-default-cover');">
                     <div class="song-title-wrap">
                         <span class="song-title">${this._escapeHtml(song.title || '알 수 없는 곡')}</span>
                         ${lyricSnippetHtml}
