@@ -228,9 +228,95 @@ def _is_allowed_audio_file(file_path):
     return ext in scanner.SUPPORTED_EXTENSIONS
 
 
+# ─── 클라이언트 생존 감지 & 창 모두 닫으면 자동 종료 (launcher 모드 전용) ───
+_clients_lock = threading.Lock()
+_active_clients = {}       # client_id -> last_seen_ts
+_had_any_client = False
+_all_closed_since = None
+_last_stream_activity = 0.0
+_shutdown_callback = None
+_shutdown_monitor_thread = None
+
+
+def _is_auto_shutdown_enabled():
+    """SQLite 설정에서 창 모두 닫힘 시 자동 종료 활성화 여부를 조회합니다. (기본값: 활성화)"""
+    return db.get_setting('auto_shutdown_on_close', '1') != '0'
+
+
+def register_shutdown_callback(callback):
+    """launcher.py가 서버+트레이 종료 콜백을 등록합니다."""
+    global _shutdown_callback
+    _shutdown_callback = callback
+
+
+def _parse_client_id_from_request():
+    """JSON 또는 sendBeacon(text/plain) 본문에서 client_id를 안전하게 추출합니다."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raw = request.get_data(as_text=True) or ''
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except Exception:
+            data = {}
+    cid = str((data or {}).get('client_id') or '').strip()
+    return cid[:64] if cid else ''
+
+
+def _check_auto_shutdown_once(now=None, grace_sec=10.0, silent_ttl_sec=90.0):
+    """자동 종료 조건을 1회 점검합니다. 조건 충족 시 True를 반환합니다."""
+    global _all_closed_since
+    now = time.time() if now is None else now
+
+    with _clients_lock:
+        # 무응답(비정상 종료 등) 클라이언트 정리 (단, 최근 오디오 스트리밍 중이면 모바일 잠금화면 보호)
+        if now - _last_stream_activity >= silent_ttl_sec:
+            stale = [cid for cid, ts in _active_clients.items() if now - ts > silent_ttl_sec]
+            for cid in stale:
+                _active_clients.pop(cid, None)
+
+        if not _is_auto_shutdown_enabled() or not _had_any_client:
+            _all_closed_since = None
+            return False
+
+        # 아직 열려있는 탭이 있거나 최근 10초 내 오디오 스트리밍이 살아있으면 유지
+        if _active_clients or (now - _last_stream_activity < grace_sec):
+            _all_closed_since = None
+            return False
+
+        if _all_closed_since is None:
+            _all_closed_since = now
+            return False
+
+        return (now - _all_closed_since) >= grace_sec
+
+
+def start_auto_shutdown_monitor(grace_sec=10.0, silent_ttl_sec=90.0):
+    """백그라운드 감시 스레드: 모든 브라우저 창이 닫히고 유예 시간이 지나면 서버를 깔끔히 종료합니다."""
+    global _shutdown_monitor_thread
+    if _shutdown_monitor_thread is not None and _shutdown_monitor_thread.is_alive():
+        return
+
+    def _monitor_loop():
+        while True:
+            time.sleep(2.0)
+            try:
+                if _check_auto_shutdown_once(grace_sec=grace_sec, silent_ttl_sec=silent_ttl_sec):
+                    print("[Mond Play] 모든 브라우저 창이 닫혀 서버를 자동 종료합니다.")
+                    cb = _shutdown_callback
+                    if cb:
+                        cb()
+                    break
+            except Exception as e:
+                print(f"[Auto-Shutdown] 감시 오류: {e}")
+
+    _shutdown_monitor_thread = threading.Thread(target=_monitor_loop, name='MondPlayAutoShutdown', daemon=True)
+    _shutdown_monitor_thread.start()
+
+
 @app.before_request
 def guard_cross_site_api():
     """외부 웹사이트에서 localhost/LAN API를 무단 호출하는 CSRF·교차 출처 요청을 차단합니다."""
+    global _last_stream_activity
     if not request.path.startswith('/api/'):
         return None
     sec_fetch_site = (request.headers.get('Sec-Fetch-Site') or '').lower()
@@ -240,6 +326,8 @@ def guard_cross_site_api():
         origin = request.headers.get('Origin')
         if origin is not None and not _is_same_origin(origin):
             return jsonify({'error': '허용되지 않은 출처의 요청입니다'}), 403
+    if request.path.startswith('/api/songs/') and request.path.endswith('/stream'):
+        _last_stream_activity = time.time()
     return None
 
 
@@ -1165,6 +1253,60 @@ def api_set_auto_watch():
     _watch_state['enabled'] = enabled
     if enabled and not app.testing:
         start_folder_watcher()
+    return jsonify({'success': True, 'enabled': enabled})
+
+
+@app.route('/api/client/heartbeat', methods=['POST'])
+def api_client_heartbeat():
+    """열려 있는 브라우저 탭(PC/모바일)의 생존 신호를 기록합니다."""
+    global _had_any_client, _all_closed_since
+    cid = _parse_client_id_from_request()
+    if not cid:
+        return jsonify({'ok': False, 'error': 'client_id가 필요합니다'}), 400
+    with _clients_lock:
+        _active_clients[cid] = time.time()
+        _had_any_client = True
+        _all_closed_since = None
+        active_count = len(_active_clients)
+    return jsonify({
+        'ok': True,
+        'active_clients': active_count,
+        'auto_shutdown': _is_auto_shutdown_enabled(),
+    })
+
+
+@app.route('/api/client/bye', methods=['POST'])
+def api_client_bye():
+    """브라우저 탭이 닫힐 때(sendBeacon) 해당 클라이언트를 즉시 해제하고 유예 타이머를 시작합니다."""
+    global _all_closed_since
+    cid = _parse_client_id_from_request()
+    with _clients_lock:
+        if cid:
+            _active_clients.pop(cid, None)
+        if _had_any_client and not _active_clients and _all_closed_since is None:
+            _all_closed_since = time.time()
+    return ('', 204)
+
+
+@app.route('/api/settings/auto-shutdown', methods=['GET'])
+def api_get_auto_shutdown():
+    """브라우저 창 모두 닫힘 시 자동 종료 설정 상태 조회"""
+    return jsonify({
+        'enabled': _is_auto_shutdown_enabled(),
+        'supported': _shutdown_callback is not None,
+        'is_local': _is_local_request(),
+    })
+
+
+@app.route('/api/settings/auto-shutdown', methods=['PUT'])
+def api_set_auto_shutdown():
+    """브라우저 창 모두 닫힘 시 자동 종료 ON/OFF 설정 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled', True))
+    db.set_setting('auto_shutdown_on_close', '1' if enabled else '0')
     return jsonify({'success': True, 'enabled': enabled})
 
 

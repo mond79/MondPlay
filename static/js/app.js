@@ -50,6 +50,7 @@ const App = {
         this._bindMobileConnect();
         this._bindLibraryHealth();
         this._bindAutoWatcher();
+        this._bindClientHeartbeat();
 
         // 데이터 로딩
         await this._loadInitialData();
@@ -1466,6 +1467,91 @@ const App = {
             }
         } catch (_) {
             // 서버 일시 중단·오프라인 시 조용히 무시
+        }
+    },
+
+    // ─── 클라이언트 생존 신호 & 창 닫힘 시 자동 종료 설정 ───
+
+    _clientId: null,
+    _heartbeatTimer: null,
+
+    _bindClientHeartbeat() {
+        this._clientId = `mp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
+        const sendHeartbeat = () => {
+            fetch('/api/client/heartbeat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ client_id: this._clientId }),
+                keepalive: true,
+            }).catch(() => {});
+        };
+
+        const sendBye = () => {
+            const payload = JSON.stringify({ client_id: this._clientId });
+            if (navigator.sendBeacon) {
+                try {
+                    const blob = new Blob([payload], { type: 'application/json' });
+                    navigator.sendBeacon('/api/client/bye', blob);
+                    return;
+                } catch (_) {}
+            }
+            fetch('/api/client/bye', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload,
+                keepalive: true,
+            }).catch(() => {});
+        };
+
+        // 즉시 1회 + 10초 간격 생존 신호 전송
+        sendHeartbeat();
+        if (this._heartbeatTimer) clearInterval(this._heartbeatTimer);
+        this._heartbeatTimer = setInterval(sendHeartbeat, 10000);
+
+        // 탭 복귀 시 즉시 갱신, 탭/창 닫힘 시 sendBeacon으로 해제 신호 전송
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') sendHeartbeat();
+        });
+        window.addEventListener('pagehide', sendBye);
+
+        // 설정 모달의 '창 모두 닫으면 자동 종료' 스위치 동기화
+        const toggle = document.getElementById('auto-shutdown-toggle');
+        if (toggle) {
+            fetch('/api/settings/auto-shutdown')
+                .then(r => (r.ok ? r.json() : null))
+                .then(st => {
+                    if (!st) return;
+                    toggle.checked = !!st.enabled;
+                    toggle.disabled = st.is_local === false;
+                    toggle.title = st.is_local === false ? 'PC(localhost)에서만 변경할 수 있습니다' : '';
+                })
+                .catch(() => {});
+
+            toggle.addEventListener('change', async () => {
+                const desired = toggle.checked;
+                try {
+                    const res = await fetch('/api/settings/auto-shutdown', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: desired }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        toggle.checked = !desired;
+                        this.showToast(data.error || '자동 종료 설정을 변경할 수 없습니다');
+                        return;
+                    }
+                    this.showToast(
+                        data.enabled
+                            ? '창을 모두 닫으면 10초 뒤 자동 종료됩니다'
+                            : '창을 닫아도 트레이에서 백그라운드 상주합니다'
+                    );
+                } catch (_) {
+                    toggle.checked = !desired;
+                    this.showToast('설정 저장 중 오류가 발생했습니다');
+                }
+            });
         }
     },
 

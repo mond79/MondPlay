@@ -97,7 +97,7 @@ def load_tray_icon(base_dir):
     return img
 
 
-def run_with_tray(base_dir, port, mobile_url, server):
+def run_with_tray(base_dir, port, mobile_url, server, flask_app, tray_holder):
     """시스템 트레이 아이콘을 띄우고, 종료 메뉴 클릭 시 서버를 깔끔하게 내립니다."""
     try:
         import pystray
@@ -113,6 +113,10 @@ def run_with_tray(base_dir, port, mobile_url, server):
     def on_copy_mobile(icon, item):
         copy_to_clipboard(mobile_url)
 
+    def on_toggle_auto_shutdown(icon, item):
+        current = flask_app._is_auto_shutdown_enabled()
+        flask_app.db.set_setting('auto_shutdown_on_close', '0' if current else '1')
+
     def on_quit(icon, item):
         icon.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
@@ -123,9 +127,16 @@ def run_with_tray(base_dir, port, mobile_url, server):
             Item(f'Mond Play 열기 (:{port})', on_open, default=True),
             Item(f'모바일 주소 복사 ({mobile_url})', on_copy_mobile),
             pystray.Menu.SEPARATOR,
+            Item(
+                '창 모두 닫으면 자동 종료 (10초 후)',
+                on_toggle_auto_shutdown,
+                checked=lambda item: flask_app._is_auto_shutdown_enabled(),
+            ),
+            pystray.Menu.SEPARATOR,
             Item('Mond Play 종료', on_quit),
         )
         tray = pystray.Icon('MondPlay', icon_image, f'Mond Play (:{port})', menu)
+        tray_holder['icon'] = tray
         tray.run()
         return True
     except Exception as e:
@@ -159,18 +170,36 @@ def main():
 
         flask_app.start_folder_watcher()
         server = make_server('0.0.0.0', port, flask_app.app, threaded=True)
+        tray_holder = {'icon': None}
+
+        def shutdown_all():
+            tray = tray_holder.get('icon')
+            if tray is not None:
+                try:
+                    tray.stop()
+                except Exception:
+                    pass
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+
+        flask_app.register_shutdown_callback(shutdown_all)
 
         # 백그라운드 스레드에서 Flask 서버 구동
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
 
+        disable_tray = os.environ.get('MONDPLAY_NO_TRAY') == '1'
+        if not disable_tray:
+            flask_app.start_auto_shutdown_monitor(grace_sec=10.0, silent_ttl_sec=90.0)
+
         # 브라우저 자동 열기 (CI 스모크 테스트 시 MONDPLAY_NO_BROWSER=1로 비활성화 가능)
         if os.environ.get('MONDPLAY_NO_BROWSER') != '1':
             threading.Thread(target=open_browser, args=(port,), daemon=True).start()
 
-        # 메인 스레드에서 시스템 트레이 실행 (종료 클릭 시 server.shutdown 호출)
-        disable_tray = os.environ.get('MONDPLAY_NO_TRAY') == '1'
-        tray_started = False if disable_tray else run_with_tray(base_dir, port, mobile_url, server)
+        # 메인 스레드에서 시스템 트레이 실행 (종료 클릭 또는 자동 종료 시 server.shutdown 호출)
+        tray_started = False if disable_tray else run_with_tray(base_dir, port, mobile_url, server, flask_app, tray_holder)
         if not tray_started:
             # 헤드리스 환경 등 트레이 미지원 시 서버 유지
             try:

@@ -187,6 +187,12 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum MondPlay_* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -194,10 +200,11 @@ jobs:
           generate_release_notes: true
           body: |
             ### 다운로드 안내
-            - **Windows:** `MondPlay_Setup_v*.exe` 실행 (Python 설치 불필요, 시계 옆 시스템 트레이에서 열기/종료 지원)
+            - **Windows:** `MondPlay_Setup_v*.exe` 실행 (Python 설치 불필요, 창을 모두 닫으면 10초 후 자동 종료 / 시계 옆 트레이에서 열기·상주 모드 전환·종료 지원)
               - 개인 서명 없는 오픈소스 설치파일이므로 *Windows의 PC 보호* 창이 뜨면 **`추가 정보` → `실행`**을 눌러주세요.
             - **macOS (베타 · 자동 빌드 스모크 테스트 통과):** `MondPlay_macOS_v*.zip` 압축 해제 후 `MondPlay.app` 실행 (상단 메뉴바 아이콘에서 열기/종료 지원)
               - 처음 실행 시 *확인되지 않은 개발자* 경고가 뜨면 `MondPlay.app` **우클릭 → 열기** (또는 터미널에서 `xattr -cr MondPlay.app`)로 실행해 주세요.
               - 맥 실기에서 발견되는 이슈나 피드백은 GitHub Issues로 알려주시면 바로 반영하겠습니다.
             - **Linux / 소스 직접 실행:** 저장소 클론 후 `./run.sh` 실행
+            - **무결성 검증:** `SHA256SUMS.txt` 파일에서 설치파일 SHA-256 해시를 확인할 수 있습니다.
           files: release-assets/*

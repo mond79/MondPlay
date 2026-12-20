@@ -1131,6 +1131,20 @@
                         <button class="btn-secondary" id="btn-settings-mobile-qr" style="flex-shrink: 0;">QR 코드 보기</button>
                     </div>
                 </div>
+
+                <div class="settings-section" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
+                    <h4>앱 실행 · 종료</h4>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0;">
+                        <div>
+                            <div style="font-size: 14px; font-weight: 500;">창 모두 닫으면 자동 종료</div>
+                            <div style="font-size: 12px; color: var(--text-tertiary); margin-top: 2px;">PC·모바일의 모든 창을 닫고 10초가 지나면 트레이 앱을 자동 종료합니다 (새로고침·최소화 재생은 유지)</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="auto-shutdown-toggle" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -1589,7 +1603,7 @@
     <script src="/static/js/mini-player.js?v=38"></script>
     <script src="/static/js/stats.js?v=34"></script>
     <script src="/static/js/visualizer.js?v=35"></script>
-    <script src="/static/js/app.js?v=46"></script>
+    <script src="/static/js/app.js?v=47"></script>
     <script src="/static/js/wrapped.js?v=29"></script>
     
     <!-- PWA Service Worker Registration -->
