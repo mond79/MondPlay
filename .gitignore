@@ -34,4 +34,6 @@ Thumbs.db
 # ─── 기타 ────────────────────────────────────────────────
 run.bat
 *.png
+!images/*.png
+!static/img/*.png
 *.log

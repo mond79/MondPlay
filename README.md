@@ -17,11 +17,22 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 
 ## 📸 스크린샷 및 데모 (Screenshots)
 
-| 메인 플레이어 (Glassmorphism) | 집중 가사 모드 (LRC Sync) |
+| 시네마틱 풀스크린 · 비주얼라이저 | 라이트 모드 메인 보관함 |
 | :---: | :---: |
-| ![Main UI](images/main-ui.png) | ![Lyrics](images/lyrics.png) |
-| **미니 플레이어 (PiP API)** | **감상 통계 대시보드 (Stats)** |
+| ![Visualizer](images/visualizer.png) | ![Main Light UI](images/main-light.png) |
+| **시네마틱 가사 + 실시간 스펙트럼** | **3종 테마 · 포인트 컬러 · Wi-Fi QR 설정** |
+| ![Lyrics Fullscreen](images/lyrics-fullscreen.png) | ![Themes & Settings](images/themes-settings.png) |
+
+<details>
+<summary>📷 더 보기: 다크 모드 · 미니 플레이어(PiP) · 감상 통계</summary>
+
+| 다크 모드 메인 (Glassmorphism) | 집중 가사 모드 (LRC Sync) |
+| :---: | :---: |
+| ![Main Dark UI](images/main-ui.png) | ![Lyrics](images/lyrics.png) |
+| **독립형 미니 플레이어 (PiP API)** | **감상 통계 대시보드 (Stats)** |
 | ![PiP](images/pip.png) | ![Stats](images/stats.png) |
+
+</details>
 
 ---
 
