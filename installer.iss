@@ -8,7 +8,7 @@
   #define MyAppVersion "1.0.1"
 #endif
 #define MyAppPublisher "Mond"
-#define MyAppURL       "https://github.com/mond79/MusicPlay"
+#define MyAppURL       "https://github.com/mond79/MondPlay"
 #define MyAppExeName   "MondPlay.exe"
 #define MyAppID        "{A7B3C2D1-E4F5-6789-ABCD-EF0123456789}"
 

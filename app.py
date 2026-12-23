@@ -528,7 +528,7 @@ def api_fetch_lyrics(song_id):
         search_query = f"{title} {artist}".strip()
         url = f"https://lrclib.net/api/search?q={urllib.parse.quote(search_query)}"
         
-        req = urllib.request.Request(url, headers={'User-Agent': 'MusicPlayApp/1.0'})
+        req = urllib.request.Request(url, headers={'User-Agent': 'MondPlayApp/1.0'})
         with urllib.request.urlopen(req) as response:
             data = json.loads(response.read().decode())
             if isinstance(data, list) and len(data) > 0:

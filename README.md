@@ -3,8 +3,8 @@
 > "방치된 로컬 음원 폴더에 Spotify와 Apple Music의 영혼을 불어넣다."
 
 ### ⬇️ 원클릭 다운로드 (Windows · macOS · Python 설치 불필요)
-- **Windows 설치파일:** [최신 릴리스 다운로드 (MondPlay_Setup.exe)](https://github.com/mond79/MusicPlay/releases/latest) *(개인 서명 미포함 — Windows PC 보호 창이 뜨면 **`추가 정보` → `실행`**)*
-- **macOS 앱:** [최신 릴리스에서 `MondPlay_macOS.zip` 다운로드](https://github.com/mond79/MusicPlay/releases/latest) *(처음 실행 시 **`우클릭` → `열기`**)*
+- **Windows 설치파일:** [최신 릴리스 다운로드 (MondPlay_Setup.exe)](https://github.com/mond79/MondPlay/releases/latest) *(개인 서명 미포함 — Windows PC 보호 창이 뜨면 **`추가 정보` → `실행`**)*
+- **macOS 앱:** [최신 릴리스에서 `MondPlay_macOS.zip` 다운로드](https://github.com/mond79/MondPlay/releases/latest) *(처음 실행 시 **`우클릭` → `열기`**)*
 - **트레이 아이콘 지원:** Windows 시계 옆 시스템 트레이 / macOS 상단 메뉴바에서 브라우저 다시 열기·모바일 주소 복사·완전 종료를 바로 제어할 수 있습니다.
 
 기존의 데스크톱 로컬(MP3) 플레이어들은 대부분 디자인이 올드하거나 모바일 연동이 불편했습니다. 반면 아름다운 경험을 제공하는 최신 스트리밍 앱(Spotify, Apple Music)들은 내 하드디스크에 있는 음원을 자유롭게 관리해주지 못합니다.
@@ -108,8 +108,8 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 ### 1. 저장소 클론
 
 ```bash
-git clone https://github.com/mond79/MusicPlay.git
-cd MusicPlay
+git clone https://github.com/mond79/MondPlay.git
+cd MondPlay
 ```
 
 ### 2. 의존성 설치
@@ -147,7 +147,7 @@ python launcher.py
 ## 📁 프로젝트 구조
 
 ```
-MusicPlay/
+MondPlay/
 ├── app.py                  # Flask 서버, REST API, 자동 감시, 건강 검진, iTunes/Deezer 매칭, 업로드, QR 생성
 ├── database.py             # SQLite3 DB 관리, 한글 초성/가사 스마트 검색
 ├── music_scanner.py        # 음원 스캐너, CP949/Latin-1 한글 자동 복원, 커버 캐시
