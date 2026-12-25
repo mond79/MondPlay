@@ -5,11 +5,91 @@ Mond Play — 크로스플랫폼 실행 런처 (Windows / macOS / Linux)
 
 import sys
 import os
+import locale
 import threading
 import webbrowser
 import time
 import socket
 import subprocess
+
+from version import APP_VERSION
+
+
+_TRAY_STRINGS = {
+    'ko': {
+        'open': 'Mond Play 열기 (:{port})',
+        'copy_mobile': '모바일 주소 복사 ({url})',
+        'auto_shutdown': '창 모두 닫으면 자동 종료 (10초 후)',
+        'version': '버전 v{ver}',
+        'quit': 'Mond Play 종료',
+    },
+    'en': {
+        'open': 'Open Mond Play (:{port})',
+        'copy_mobile': 'Copy Mobile URL ({url})',
+        'auto_shutdown': 'Auto-quit when all windows close (10s)',
+        'version': 'Version v{ver}',
+        'quit': 'Quit Mond Play',
+    },
+    'ja': {
+        'open': 'Mond Play を開く (:{port})',
+        'copy_mobile': 'モバイルURLをコピー ({url})',
+        'auto_shutdown': '全ウィンドウ終了時に自動終了 (10秒後)',
+        'version': 'バージョン v{ver}',
+        'quit': 'Mond Play を終了',
+    },
+    'zh-CN': {
+        'open': '打开 Mond Play (:{port})',
+        'copy_mobile': '复制手机访问地址 ({url})',
+        'auto_shutdown': '关闭所有窗口后自动退出 (10秒后)',
+        'version': '版本 v{ver}',
+        'quit': '退出 Mond Play',
+    },
+}
+
+
+def _detect_system_language():
+    """OS 기본 언어를 감지해 ko / en / ja / zh-CN 중 하나를 반환합니다."""
+    raw = ''
+    try:
+        if os.name == 'nt':
+            import ctypes
+            lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            primary = lcid & 0x3FF
+            if primary == 0x12:
+                return 'ko'
+            if primary == 0x11:
+                return 'ja'
+            if primary == 0x04:
+                return 'zh-CN'
+            return 'en'
+        raw = (os.environ.get('LANG') or os.environ.get('LC_ALL') or locale.getlocale()[0] or '').lower()
+    except Exception:
+        raw = ''
+
+    if raw.startswith('ko'):
+        return 'ko'
+    if raw.startswith('ja'):
+        return 'ja'
+    if raw.startswith('zh'):
+        return 'zh-CN'
+    return 'en'
+
+
+def _resolve_tray_lang(flask_app):
+    try:
+        saved = flask_app._get_language_setting()
+    except Exception:
+        saved = 'auto'
+    if saved in _TRAY_STRINGS:
+        return saved
+    return _detect_system_language()
+
+
+def _tray_t(flask_app, key, **kwargs):
+    lang = _resolve_tray_lang(flask_app)
+    table = _TRAY_STRINGS.get(lang, _TRAY_STRINGS['en'])
+    tmpl = table.get(key) or _TRAY_STRINGS['en'].get(key, key)
+    return tmpl.format(**kwargs)
 
 
 def get_base_dir():
@@ -124,18 +204,19 @@ def run_with_tray(base_dir, port, mobile_url, server, flask_app, tray_holder):
     try:
         icon_image = load_tray_icon(base_dir)
         menu = pystray.Menu(
-            Item(f'Mond Play 열기 (:{port})', on_open, default=True),
-            Item(f'모바일 주소 복사 ({mobile_url})', on_copy_mobile),
+            Item(lambda item: _tray_t(flask_app, 'open', port=port), on_open, default=True),
+            Item(lambda item: _tray_t(flask_app, 'copy_mobile', url=mobile_url), on_copy_mobile),
             pystray.Menu.SEPARATOR,
             Item(
-                '창 모두 닫으면 자동 종료 (10초 후)',
+                lambda item: _tray_t(flask_app, 'auto_shutdown'),
                 on_toggle_auto_shutdown,
                 checked=lambda item: flask_app._is_auto_shutdown_enabled(),
             ),
+            Item(lambda item: _tray_t(flask_app, 'version', ver=APP_VERSION), None, enabled=False),
             pystray.Menu.SEPARATOR,
-            Item('Mond Play 종료', on_quit),
+            Item(lambda item: _tray_t(flask_app, 'quit'), on_quit),
         )
-        tray = pystray.Icon('MondPlay', icon_image, f'Mond Play (:{port})', menu)
+        tray = pystray.Icon('MondPlay', icon_image, f'Mond Play v{APP_VERSION} (:{port})', menu)
         tray_holder['icon'] = tray
         tray.run()
         return True

@@ -75,8 +75,10 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 | 📷 **같은 Wi-Fi QR 코드 원클릭 접속** | PC 사이드바/설정에서 로컬 IP 자동 감지 오프라인 QR 코드 표시 — 폰·아이패드 카메라로 찍어 즉시 접속 |
 | 📊 **청취 통계 대시보드 & 연말 결산 (Wrapped)** | 순수 CSS 차트(탑 아티스트·베스트 트랙·장르 도넛·최근 7일 활동) 및 Spotify Wrapped 스타일 스토리 리캡 |
 | ⌨️ **OS 미디어 세션 & 글로벌 단축키** | 키보드 물리 미디어 키 연동 및 `Space`, `←/→`, `Shift+←/→`, `↑/↓`, `M`, `R`, `S`, `F`, `Ctrl+F`, `?` 단축키 |
-| 🔒 **로컬·LAN 보안 설계** | 동일 출처(Same-Origin)/CSRF 차단, PC 파일 탐색·초기화 API `localhost` 격리, SQL 컬럼 화이트리스트, 오디오 확장자·이미지 업로드 검증 및 Stored XSS 방어 |
-| 💿 **Windows 설치 패키지 지원** | `PyInstaller` + `Inno Setup` 기반 exe 패키징 및 `%APPDATA%\MondPlay` 사용자 데이터 안전 격리 |
+| 🌐 **4개 국어 다국어 지원 (한·영·일·중)** | **한국어 · English · 日本語 · 简体中文** 실시간 전환 및 브라우저·OS 언어 자동 감지 — 웹 화면과 시스템 트레이 메뉴까지 새로고침 없이 즉시 반영 |
+| 🔄 **인앱 자동 업데이트 (SHA-256 무결성 검증)** | 설정 창에서 최신 GitHub Releases 자동 확인·릴리스 노트 미리보기·`SHA256SUMS.txt` 해시 검증 후 Windows 원클릭 자동 업그레이드(macOS 안전 다운로드) 지원 |
+| 🔒 **로컬·LAN 보안 설계** | 동일 출처(Same-Origin)/CSRF 차단, PC 파일 탐색·초기화·업데이트 설치 API `localhost` 격리, SQL 컬럼 화이트리스트, 오디오 확장자·이미지 업로드 검증 및 Stored XSS 방어 |
+| 💿 **Windows · macOS 설치 패키지 지원** | `PyInstaller` + `Inno Setup` + GitHub Actions 자동 빌드·스모크 테스트 및 OS별 표준 사용자 데이터 경로 격리 |
 
 ---
 
@@ -91,7 +93,7 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 - 무료 오픈 API 연동 — `lrclib.net`(싱크 가사), `iTunes Search API`(600×600 커버·태그), `Deezer Artist API`(1000×1000 아티스트 프로필)
 
 **Frontend**
-- Vanilla `JavaScript` (ES6+) — 12개 기능 모듈로 깔끔하게 분리
+- Vanilla `JavaScript` (ES6+) — 13개 기능 모듈(`i18n` 포함)로 깔끔하게 분리
 - `Web Audio API` — 10밴드 EQ + 노멀라이저 + 곡별 GainNode + 60fps 오디오 비주얼라이저
 - `Document Picture-in-Picture API` & `Media Session API` — 미니 플레이어 및 OS 미디어 키 통합
 - `PWA` (`manifest.json` + Network-First `service-worker.js`) — 데스크톱·모바일 독립 앱 설치

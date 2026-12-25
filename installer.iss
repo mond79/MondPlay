@@ -5,7 +5,7 @@
 
 #define MyAppName      "Mond Play"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppPublisher "Mond"
 #define MyAppURL       "https://github.com/mond79/MondPlay"
@@ -40,9 +40,14 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 ; 관리자 권한 필요 여부 (Program Files에 설치하려면 필요)
 PrivilegesRequired=admin
+; 자동 업데이트 시 실행 중인 Mond Play를 안전하게 종료 후 덮어쓰기
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -60,8 +65,8 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-; 설치 완료 후 앱 바로 실행 옵션
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; 설치/업데이트 완료 후 앱 자동 실행 (무음 업데이트 시에도 새 버전으로 바로 재실행)
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall
 
 [UninstallDelete]
 ; 제거 시 사용자 데이터(MondPlay_Data)는 남겨두기

@@ -24,9 +24,9 @@ const Stats = {
         const timeH = Math.floor(summary.total_listened_time / 3600);
         const timeM = Math.floor((summary.total_listened_time % 3600) / 60);
         
-        document.getElementById('stat-total-plays').textContent = summary.total_plays.toLocaleString() + '회';
-        document.getElementById('stat-total-time').textContent = `${timeH}시간 ${timeM}분`;
-        document.getElementById('stat-unique-artists').textContent = summary.unique_artists.toLocaleString() + '명';
+        document.getElementById('stat-total-plays').textContent = t('stats.playsUnit', { count: summary.total_plays.toLocaleString() });
+        document.getElementById('stat-total-time').textContent = t('stats.timeFormat', { hours: timeH, minutes: timeM });
+        document.getElementById('stat-unique-artists').textContent = t('stats.artistsUnit', { count: summary.unique_artists.toLocaleString() });
     },
 
     _renderTopArtists(artists) {
@@ -49,8 +49,8 @@ const Stats = {
             row.innerHTML = `
                 <div class="stat-meta">
                     <span class="stat-rank">${idx + 1}</span>
-                    <span class="stat-name">${Library._escapeHtml(artist.artist || '알 수 없는 아티스트')}</span>
-                    <span class="stat-val">${artist.total_plays}회</span>
+                    <span class="stat-name">${Library._escapeHtml(artist.artist || t('view.unknownArtist'))}</span>
+                    <span class="stat-val">${t('stats.playsUnit', { count: artist.total_plays })}</span>
                 </div>
                 <div class="stat-bar-bg">
                     <div class="stat-bar-fill" style="width: ${percent}%;"></div>
@@ -90,7 +90,7 @@ const Stats = {
                         ${Library._escapeHtml(song.title)} 
                         <span style="font-size:12px; color:var(--text-tertiary)">- ${Library._escapeHtml(song.artist)}</span>
                     </span>
-                    <span class="stat-val">${song.play_count}회</span>
+                    <span class="stat-val">${t('stats.playsUnit', { count: song.play_count })}</span>
                 </div>
                 <div class="stat-bar-bg">
                     <div class="stat-bar-fill" style="width: ${percent}%;"></div>

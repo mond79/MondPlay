@@ -8,6 +8,8 @@ block_cipher = None
 
 # 프로젝트 루트 경로
 PROJECT_ROOT = os.path.abspath(os.path.dirname(SPEC))
+sys.path.insert(0, PROJECT_ROOT)
+from version import APP_VERSION
 
 platform_hidden = []
 if sys.platform == 'win32':
@@ -29,6 +31,8 @@ a = Analysis(
         (os.path.join(PROJECT_ROOT, 'database.py'),  '.'),
         (os.path.join(PROJECT_ROOT, 'music_scanner.py'), '.'),
         (os.path.join(PROJECT_ROOT, 'tag_writer.py'),    '.'),
+        (os.path.join(PROJECT_ROOT, 'version.py'),       '.'),
+        (os.path.join(PROJECT_ROOT, 'updater.py'),       '.'),
     ],
     hiddenimports=[
         'flask',
@@ -108,7 +112,7 @@ if sys.platform == 'darwin':
         info_plist={
             'CFBundleName': 'Mond Play',
             'CFBundleDisplayName': 'Mond Play',
-            'CFBundleShortVersionString': '1.0.1',
+            'CFBundleShortVersionString': APP_VERSION,
             'LSUIElement': True,
             'NSHighResolutionCapable': True,
         },

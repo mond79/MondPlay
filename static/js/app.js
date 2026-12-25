@@ -31,6 +31,11 @@ const App = {
         appEl.style.opacity = '0';
         appEl.style.transition = 'opacity 0.35s ease';
 
+        // 다국어 사전 최우선 로드 (DOM 표시 전에 언어 적용)
+        if (typeof I18n !== 'undefined') {
+            await I18n.init();
+        }
+
         // 모듈 초기화
         ColorTheme.init();
         Player.init();
@@ -45,6 +50,8 @@ const App = {
         this._bindNavigation();
         this._bindSettings();
         this._bindAppearanceSettings();
+        this._bindLanguageSettings();
+        this._bindSoftwareUpdate();
         this._bindSearch();
         this._bindMusicUpload();
         this._bindMobileConnect();
@@ -202,19 +209,26 @@ const App = {
         // 스마트 크로스페이드 슬라이더
         const cfSlider = document.getElementById('crossfade-slider');
         const cfVal = document.getElementById('crossfade-val');
+        const renderCfLabel = (v) => {
+            if (!cfVal) return;
+            cfVal.textContent = v > 0 ? t('settings.crossfadeSec', { sec: v }, `${v}초`) : t('settings.crossfadeOff', null, '해제');
+        };
         if (cfSlider && cfVal) {
             const savedCf = parseInt(localStorage.getItem('mp-crossfade')) || 0;
             cfSlider.value = savedCf;
-            cfVal.textContent = savedCf > 0 ? `${savedCf}초` : '해제';
+            renderCfLabel(savedCf);
 
             cfSlider.addEventListener('input', (e) => {
                 const val = parseInt(e.target.value) || 0;
-                cfVal.textContent = val > 0 ? `${val}초` : '해제';
+                renderCfLabel(val);
                 Player.setCrossfade(val);
             });
             cfSlider.addEventListener('change', (e) => {
                 const val = parseInt(e.target.value) || 0;
-                this.showToast(val > 0 ? `스마트 크로스페이드: ${val}초` : '스마트 크로스페이드 해제');
+                this.showToast(val > 0 ? `${t('settings.crossfadeTitle')}: ${t('settings.crossfadeSec', { sec: val })}` : `${t('settings.crossfadeTitle')}: ${t('settings.crossfadeOff')}`);
+            });
+            window.addEventListener('mondplay:langchange', () => {
+                renderCfLabel(parseInt(cfSlider.value) || 0);
             });
         }
     },
@@ -273,8 +287,9 @@ const App = {
         if (Library.songs.length === 0) {
             // 곡 없음 → 스캔 유도
             document.getElementById('welcome-screen').classList.remove('hidden');
-            document.querySelector('.welcome-content p').textContent = '폴더가 등록되어 있지만 곡이 없습니다. 라이브러리를 스캔하세요.';
-            document.querySelector('#btn-add-folder-welcome').textContent = '설정에서 스캔하기';
+            document.querySelector('.welcome-content p').textContent = t('welcome.noSongs');
+            const btnLabel = document.querySelector('#btn-add-folder-welcome span');
+            if (btnLabel) btnLabel.textContent = t('welcome.scanInSettings');
             return;
         }
 
@@ -303,15 +318,15 @@ const App = {
                 this.currentView = { type: 'liked' };
                 break;
             case 'recent':
-                this.showSmartPlaylist('recent', '최근 추가', '/api/smart/recent');
+                this.showSmartPlaylist('recent', t('nav.recent'), '/api/smart/recent');
                 this.currentView = { type: 'recent' };
                 break;
             case 'most-played':
-                this.showSmartPlaylist('most-played', '자주 들은 곡', '/api/smart/most-played');
+                this.showSmartPlaylist('most-played', t('nav.mostPlayed'), '/api/smart/most-played');
                 this.currentView = { type: 'most-played' };
                 break;
             case 'recently-played':
-                this.showSmartPlaylist('recently-played', '최근 재생', '/api/smart/recently-played');
+                this.showSmartPlaylist('recently-played', t('nav.recentlyPlayed'), '/api/smart/recently-played');
                 this.currentView = { type: 'recently-played' };
                 break;
             case 'stats':
@@ -1552,6 +1567,317 @@ const App = {
                     this.showToast('설정 저장 중 오류가 발생했습니다');
                 }
             });
+        }
+    },
+
+    // ─── 다국어(Language) 설정 ───
+
+    _bindLanguageSettings() {
+        const select = document.getElementById('language-select');
+        if (!select || typeof I18n === 'undefined') return;
+
+        select.value = I18n.setting || 'auto';
+
+        select.addEventListener('change', async () => {
+            await I18n.setLanguage(select.value);
+            this.refreshCurrentView();
+            this.showToast(t('common.langChanged'));
+        });
+
+        window.addEventListener('mondplay:langchange', () => {
+            if (select.value !== I18n.setting) {
+                select.value = I18n.setting;
+            }
+            if (this._lastUpdateCheck) {
+                this._renderUpdateInfo(this._lastUpdateCheck);
+            }
+        });
+    },
+
+    // ─── 인앱 소프트웨어 자동 업데이트 ───
+
+    _lastUpdateCheck: null,
+    _updatePollTimer: null,
+    _updateNotifiedVersion: null,
+
+    _bindSoftwareUpdate() {
+        const verPill = document.getElementById('update-current-version');
+        const btnCheck = document.getElementById('btn-check-update');
+        const btnInstall = document.getElementById('btn-install-update');
+        const autoToggle = document.getElementById('auto-update-toggle');
+        if (!verPill || !btnCheck) return;
+
+        // 초기 버전 및 자동 확인 설정 조회
+        fetch('/api/update/status')
+            .then(r => (r.ok ? r.json() : null))
+            .then(st => {
+                if (!st) return;
+                if (st.current_version) {
+                    verPill.textContent = `v${st.current_version}`;
+                }
+                if (autoToggle) {
+                    autoToggle.checked = st.auto_check !== false;
+                    autoToggle.disabled = st.is_local === false;
+                }
+                if (st.last_check) {
+                    this._lastUpdateCheck = st.last_check;
+                    this._renderUpdateInfo(st.last_check);
+                }
+                if (st.install && ['downloading', 'verifying', 'launching_installer'].includes(st.install.status)) {
+                    this._renderUpdateInstallState(st.install);
+                    this._startUpdatePolling();
+                } else if (st.auto_check !== false) {
+                    // 시작 시 1회 백그라운드 체크 (초기 로딩 방해 방지)
+                    setTimeout(() => this._checkForUpdates(false, true), 2500);
+                }
+            })
+            .catch(() => {});
+
+        btnCheck.addEventListener('click', () => {
+            this._checkForUpdates(true, false);
+        });
+
+        if (btnInstall) {
+            btnInstall.addEventListener('click', () => this._startUpdateInstall());
+        }
+
+        if (autoToggle) {
+            autoToggle.addEventListener('change', async () => {
+                const desired = autoToggle.checked;
+                try {
+                    const res = await fetch('/api/settings/auto-update', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: desired }),
+                    });
+                    if (!res.ok) {
+                        autoToggle.checked = !desired;
+                        return;
+                    }
+                    this.showToast(desired ? t('update.toastAutoCheckOn') : t('update.toastAutoCheckOff'));
+                } catch (_) {
+                    autoToggle.checked = !desired;
+                }
+            });
+        }
+    },
+
+    async _checkForUpdates(force = true, silent = false) {
+        const btnCheck = document.getElementById('btn-check-update');
+        const statusEl = document.getElementById('update-status-text');
+        if (!btnCheck || !statusEl) return;
+
+        if (!silent) {
+            btnCheck.disabled = true;
+            btnCheck.textContent = t('update.btnChecking');
+            statusEl.className = 'update-status-text';
+            statusEl.textContent = t('update.btnChecking');
+        }
+
+        try {
+            const res = await fetch(`/api/update/check?force=${force ? '1' : '0'}`);
+            const data = await res.json();
+            this._lastUpdateCheck = data;
+            this._renderUpdateInfo(data);
+
+            if (silent && data.ok && data.update_available && this._updateNotifiedVersion !== data.latest_version) {
+                this._updateNotifiedVersion = data.latest_version;
+                this.showToast(t('update.toastAvailable', { version: data.latest_version }), 5000);
+            }
+        } catch (_) {
+            if (!silent) {
+                statusEl.className = 'update-status-text is-error';
+                statusEl.textContent = t('update.statusError');
+            }
+        } finally {
+            if (!silent) {
+                btnCheck.disabled = false;
+                btnCheck.textContent = t('update.btnCheck');
+            }
+        }
+    },
+
+    _renderUpdateInfo(data) {
+        if (!data) return;
+        const verPill = document.getElementById('update-current-version');
+        const newBadge = document.getElementById('update-new-badge');
+        const statusEl = document.getElementById('update-status-text');
+        const releaseBox = document.getElementById('update-release-box');
+        const notesEl = document.getElementById('update-release-notes');
+        const btnInstall = document.getElementById('btn-install-update');
+        const btnOpenRelease = document.getElementById('btn-open-release');
+        const dotEl = document.getElementById('settings-update-dot');
+
+        if (verPill && data.current_version) {
+            verPill.textContent = `v${data.current_version}`;
+        }
+        if (btnOpenRelease && data.release_url) {
+            btnOpenRelease.href = data.release_url;
+        }
+
+        if (!data.ok) {
+            if (newBadge) newBadge.classList.add('hidden');
+            if (dotEl) dotEl.classList.add('hidden');
+            if (releaseBox) releaseBox.classList.add('hidden');
+            if (statusEl) {
+                statusEl.className = 'update-status-text is-error';
+                statusEl.textContent = data.error_code === 'rate_limit'
+                    ? t('update.statusRateLimit')
+                    : t('update.statusError');
+            }
+            return;
+        }
+
+        if (!data.update_available) {
+            if (newBadge) newBadge.classList.add('hidden');
+            if (dotEl) dotEl.classList.add('hidden');
+            if (releaseBox) releaseBox.classList.add('hidden');
+            if (statusEl) {
+                statusEl.className = 'update-status-text';
+                statusEl.textContent = t('update.statusLatest', { version: data.current_version });
+            }
+            return;
+        }
+
+        // 새 버전 감지!
+        if (newBadge) newBadge.classList.remove('hidden');
+        if (dotEl) dotEl.classList.remove('hidden');
+        if (releaseBox) releaseBox.classList.remove('hidden');
+
+        const runtime = data.runtime || {};
+        const canDirect = !!(runtime.can_auto_install && data.has_checksum && data.asset_url && data.is_local !== false);
+
+        if (statusEl) {
+            statusEl.className = 'update-status-text is-available';
+            const headline = t('update.statusAvailable', { version: data.latest_version });
+            statusEl.textContent = runtime.mode === 'source'
+                ? `${headline} — ${t('update.statusSourceHint')}`
+                : headline;
+        }
+
+        if (notesEl) {
+            const notes = (data.release_notes || '').trim();
+            if (notes) {
+                notesEl.textContent = notes;
+                notesEl.classList.remove('hidden');
+            } else {
+                notesEl.classList.add('hidden');
+            }
+        }
+
+        if (btnInstall) {
+            if (canDirect) {
+                btnInstall.classList.remove('hidden');
+                btnInstall.textContent = runtime.mode === 'macos_app'
+                    ? t('update.btnDownloadMac')
+                    : t('update.btnInstall');
+            } else {
+                btnInstall.classList.add('hidden');
+            }
+        }
+    },
+
+    async _startUpdateInstall() {
+        const btnInstall = document.getElementById('btn-install-update');
+        const btnCheck = document.getElementById('btn-check-update');
+        const statusEl = document.getElementById('update-status-text');
+        if (btnInstall) btnInstall.disabled = true;
+        if (btnCheck) btnCheck.disabled = true;
+
+        try {
+            const res = await fetch('/api/update/install', { method: 'POST' });
+            const payload = await res.json();
+            if (!res.ok || !payload.ok) {
+                if (statusEl) {
+                    statusEl.className = 'update-status-text is-error';
+                    statusEl.textContent = (payload.data && payload.data.message) || t('update.statusError');
+                }
+                if (btnInstall) btnInstall.disabled = false;
+                if (btnCheck) btnCheck.disabled = false;
+                return;
+            }
+            this._startUpdatePolling();
+        } catch (_) {
+            if (statusEl) {
+                statusEl.className = 'update-status-text is-error';
+                statusEl.textContent = t('update.statusError');
+            }
+            if (btnInstall) btnInstall.disabled = false;
+            if (btnCheck) btnCheck.disabled = false;
+        }
+    },
+
+    _startUpdatePolling() {
+        if (this._updatePollTimer) clearInterval(this._updatePollTimer);
+        this._updatePollTimer = setInterval(async () => {
+            try {
+                const res = await fetch('/api/update/status');
+                if (!res.ok) return;
+                const st = await res.json();
+                const inst = st.install || {};
+                this._renderUpdateInstallState(inst);
+                if (['launching_installer', 'downloaded_manual', 'error', 'idle'].includes(inst.status)) {
+                    clearInterval(this._updatePollTimer);
+                    this._updatePollTimer = null;
+                }
+            } catch (_) {
+                // 인스톨러가 앱을 종료한 직후 fetch 실패는 정상 흐름
+                clearInterval(this._updatePollTimer);
+                this._updatePollTimer = null;
+            }
+        }, 400);
+    },
+
+    _renderUpdateInstallState(inst) {
+        const wrap = document.getElementById('update-progress-wrap');
+        const label = document.getElementById('update-progress-label');
+        const pct = document.getElementById('update-progress-pct');
+        const fill = document.getElementById('update-progress-fill');
+        const statusEl = document.getElementById('update-status-text');
+        const btnInstall = document.getElementById('btn-install-update');
+        const btnCheck = document.getElementById('btn-check-update');
+
+        if (!wrap || !inst) return;
+        const p = Math.max(0, Math.min(100, Number(inst.percent) || 0));
+
+        if (inst.status === 'downloading') {
+            wrap.classList.remove('hidden');
+            if (fill) fill.style.width = `${p}%`;
+            if (pct) pct.textContent = `${p}%`;
+            if (label) label.textContent = t('update.statusDownloading', { version: inst.target_version || '', percent: p });
+        } else if (inst.status === 'verifying') {
+            wrap.classList.remove('hidden');
+            if (fill) fill.style.width = '100%';
+            if (pct) pct.textContent = '100%';
+            if (label) label.textContent = t('update.statusVerifying');
+        } else if (inst.status === 'launching_installer') {
+            wrap.classList.remove('hidden');
+            if (fill) fill.style.width = '100%';
+            if (pct) pct.textContent = '100%';
+            if (label) label.textContent = t('update.statusLaunching');
+            if (statusEl) {
+                statusEl.className = 'update-status-text is-available';
+                statusEl.textContent = t('update.statusLaunching');
+            }
+        } else if (inst.status === 'downloaded_manual') {
+            wrap.classList.remove('hidden');
+            if (fill) fill.style.width = '100%';
+            if (pct) pct.textContent = '100%';
+            if (label) label.textContent = t('update.statusDownloadedMac');
+            if (statusEl) {
+                statusEl.className = 'update-status-text is-available';
+                statusEl.textContent = t('update.statusDownloadedMac');
+            }
+            if (btnInstall) btnInstall.disabled = false;
+            if (btnCheck) btnCheck.disabled = false;
+        } else if (inst.status === 'error') {
+            wrap.classList.add('hidden');
+            if (statusEl) {
+                statusEl.className = 'update-status-text is-error';
+                statusEl.textContent = inst.message || t('update.statusError');
+            }
+            if (btnInstall) btnInstall.disabled = false;
+            if (btnCheck) btnCheck.disabled = false;
         }
     },
 

@@ -61,7 +61,13 @@ const Wrapped = {
         if (this.data.top_artists && this.data.top_artists.length > 0) {
             const top1 = this.data.top_artists[0];
             document.getElementById('wrapped-top-artist-name').innerText = top1.artist || "Unknown";
-            document.getElementById('wrapped-top-artist-plays').innerText = top1.total_plays || 0;
+            const playsLine = document.getElementById('wrapped-artist-plays-line');
+            if (playsLine && typeof t === 'function') {
+                playsLine.innerHTML = t('wrapped.artistSub', { plays: top1.total_plays || 0 });
+            } else {
+                const playsEl = document.getElementById('wrapped-top-artist-plays');
+                if (playsEl) playsEl.innerText = top1.total_plays || 0;
+            }
             
             // 이미지 설정
             const safeName = btoa(unescape(encodeURIComponent(top1.artist || ''))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '빌드 버전 (예: 1.0.1)'
+        description: '빌드 버전 (예: 1.1.0)'
         required: false
-        default: '1.0.1'
+        default: '1.1.0'
 
 permissions:
   contents: write
@@ -65,9 +65,11 @@ jobs:
             $songs = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/songs"
             $health = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/library/health"
             $watch = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/watcher/status"
+            $upd = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/update/status"
             $qr = Invoke-WebRequest -Uri "http://127.0.0.1:5000/api/network/qr" -UseBasicParsing
             if ($qr.StatusCode -ne 200 -or $qr.RawContentLength -lt 200) { throw "QR endpoint failed" }
-            Write-Host "Windows smoke test PASSED! health.total_songs=$($health.total_songs), watch.enabled=$($watch.enabled), qr_bytes=$($qr.RawContentLength)"
+            if (-not $upd.current_version) { throw "Update status endpoint failed" }
+            Write-Host "Windows smoke test PASSED! ver=$($upd.current_version), health.total_songs=$($health.total_songs), watch.enabled=$($watch.enabled), qr_bytes=$($qr.RawContentLength)"
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
           }
@@ -160,6 +162,7 @@ jobs:
           curl -fsS http://127.0.0.1:5000/api/songs | grep -q '^\['
           curl -fsS http://127.0.0.1:5000/api/library/health | grep -q '"total_songs"'
           curl -fsS http://127.0.0.1:5000/api/watcher/status | grep -q '"enabled"'
+          curl -fsS http://127.0.0.1:5000/api/update/status | grep -q '"current_version"'
           curl -fsS http://127.0.0.1:5000/api/network/qr -o /tmp/qr_test.png
           python3 -c "d=open('/tmp/qr_test.png','rb').read(); assert d[:4]==b'\x89PNG' and len(d)>200, len(d); print('macOS smoke test PASSED! qr_bytes=', len(d))"
 

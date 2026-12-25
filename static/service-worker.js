@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mondplay-v20';
+const CACHE_NAME = 'mondplay-v22';
 
 // 서비스 워커 설치: 오프라인 캐시는 PWA 뱃지 조건 충족을 위해 기본적으로 구현
 self.addEventListener('install', (event) => {
@@ -10,6 +10,11 @@ self.addEventListener('install', (event) => {
                 '/static/css/player.css',
                 '/static/css/dialog.css',
                 '/static/css/context-menu.css',
+                '/static/js/i18n.js',
+                '/static/i18n/ko.json',
+                '/static/i18n/en.json',
+                '/static/i18n/ja.json',
+                '/static/i18n/zh-CN.json',
                 '/static/js/app.js',
                 '/static/js/player.js',
                 '/static/js/library.js',

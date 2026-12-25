@@ -19,6 +19,8 @@ from PIL import Image
 import database as db
 import music_scanner as scanner
 import tag_writer
+import updater
+from version import APP_VERSION
 
 # ─── 경로 설정 (PyInstaller exe 패키징 호환) ───
 BASE_DIR = os.environ.get('MONDPLAY_BASE_DIR', os.path.dirname(os.path.abspath(__file__)))
@@ -241,6 +243,20 @@ _shutdown_monitor_thread = None
 def _is_auto_shutdown_enabled():
     """SQLite 설정에서 창 모두 닫힘 시 자동 종료 활성화 여부를 조회합니다. (기본값: 활성화)"""
     return db.get_setting('auto_shutdown_on_close', '1') != '0'
+
+
+def _is_auto_update_enabled():
+    """SQLite 설정에서 시작 시 자동 업데이트 확인 활성화 여부를 조회합니다. (기본값: 활성화)"""
+    return db.get_setting('auto_update_check', '1') != '0'
+
+
+_SUPPORTED_LANGS = {'auto', 'ko', 'en', 'ja', 'zh-CN'}
+
+
+def _get_language_setting():
+    """SQLite 설정에서 저장된 UI 언어 코드를 조회합니다. (기본값: auto)"""
+    lang = db.get_setting('language', 'auto') or 'auto'
+    return lang if lang in _SUPPORTED_LANGS else 'auto'
 
 
 def register_shutdown_callback(callback):
@@ -1308,6 +1324,74 @@ def api_set_auto_shutdown():
     enabled = bool(data.get('enabled', True))
     db.set_setting('auto_shutdown_on_close', '1' if enabled else '0')
     return jsonify({'success': True, 'enabled': enabled})
+
+
+# ─── 인앱 자동 업데이트 & 언어 설정 API ───
+
+@app.route('/api/update/status', methods=['GET'])
+def api_update_status():
+    """현재 앱 버전, 자동 확인 설정, 다운로드/설치 진행 상태 조회"""
+    st = updater.get_install_status()
+    st['auto_check'] = _is_auto_update_enabled()
+    st['is_local'] = _is_local_request()
+    return jsonify(st)
+
+
+@app.route('/api/update/check', methods=['GET'])
+def api_update_check():
+    """GitHub 최신 릴리스 확인 (force=1로 캐시 무시 가능)"""
+    force = request.args.get('force', '0') in ('1', 'true', 'yes')
+    result = updater.check_for_update(force=force)
+    result['auto_check'] = _is_auto_update_enabled()
+    result['is_local'] = _is_local_request()
+    return jsonify(result)
+
+
+@app.route('/api/update/install', methods=['POST'])
+def api_update_install():
+    """최신 릴리스 다운로드·SHA-256 무결성 검증·설치 시작 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    ok, code, payload = updater.start_update_install(shutdown_callback=_shutdown_callback)
+    status_code = 200 if ok else (409 if code in ('already_running', 'already_latest') else 400)
+    return jsonify({'ok': ok, 'code': code, 'data': payload}), status_code
+
+
+@app.route('/api/settings/auto-update', methods=['PUT'])
+def api_set_auto_update():
+    """시작 시 자동 업데이트 확인 ON/OFF 설정 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled', True))
+    db.set_setting('auto_update_check', '1' if enabled else '0')
+    return jsonify({'success': True, 'enabled': enabled})
+
+
+@app.route('/api/settings/language', methods=['GET'])
+def api_get_language():
+    """저장된 UI 언어 설정 조회"""
+    return jsonify({
+        'language': _get_language_setting(),
+        'supported': ['auto', 'ko', 'en', 'ja', 'zh-CN'],
+        'is_local': _is_local_request(),
+    })
+
+
+@app.route('/api/settings/language', methods=['PUT'])
+def api_set_language():
+    """UI 언어 설정 저장 (PC 로컬에서 변경 시 트레이 메뉴와 동기화)"""
+    data = request.get_json(silent=True) or {}
+    lang = str(data.get('language') or 'auto').strip()
+    if lang not in _SUPPORTED_LANGS:
+        return jsonify({'error': '지원하지 않는 언어 코드입니다'}), 400
+    saved_to_server = False
+    if _is_local_request():
+        db.set_setting('language', lang)
+        saved_to_server = True
+    return jsonify({'success': True, 'language': lang, 'saved_to_server': saved_to_server})
 
 
 # ─── 설정 API ───

@@ -298,8 +298,8 @@ const Library = {
         const view = document.getElementById('view-songs');
         view.classList.remove('hidden');
         const viewHeaderH2 = view.querySelector('.view-header h2');
-        if (viewHeaderH2) viewHeaderH2.textContent = '노래';
-        document.getElementById('songs-count').textContent = `${this.songs.length}곡`;
+        if (viewHeaderH2) viewHeaderH2.textContent = t('nav.songs');
+        document.getElementById('songs-count').textContent = t('view.songCount', { count: this.songs.length });
 
         const sortSelect = document.getElementById('songs-sort');
         const render = () => {
@@ -374,7 +374,7 @@ const Library = {
         this._hideAllViews();
         const view = document.getElementById('view-albums');
         view.classList.remove('hidden');
-        document.getElementById('albums-count').textContent = `${this.albums.length}개`;
+        document.getElementById('albums-count').textContent = t('view.albumCount', { count: this.albums.length });
 
         const grid = document.getElementById('albums-grid');
         grid.innerHTML = '';
@@ -424,7 +424,7 @@ const Library = {
         const totalDuration = songs.reduce((s, song) => s + (song.duration || 0), 0);
         const year = firstSong.year || '';
         document.getElementById('album-detail-meta').textContent =
-            `${year ? year + ' · ' : ''}${songs.length}곡 · ${this._formatTime(totalDuration)}`;
+            `${year ? year + ' · ' : ''}${t('view.songCount', { count: songs.length })} · ${this._formatTime(totalDuration)}`;
 
         const img = document.getElementById('album-detail-img');
         img.src = `/api/songs/${firstSong.id}/cover`;
@@ -460,7 +460,7 @@ const Library = {
         this._hideAllViews();
         const view = document.getElementById('view-artists');
         view.classList.remove('hidden');
-        document.getElementById('artists-count').textContent = `${this.artists.length}명`;
+        document.getElementById('artists-count').textContent = t('view.artistCount', { count: this.artists.length });
 
         this._bindAutoAllArtistImages();
 
@@ -478,7 +478,7 @@ const Library = {
                          onerror="this.parentElement.innerHTML='<svg width=\\'40\\' height=\\'40\\' viewBox=\\'0 0 24 24\\' fill=\\'none\\' stroke=\\'#666\\' stroke-width=\\'1.5\\'><path d=\\'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2\\'/><circle cx=\\'12\\' cy=\\'7\\' r=\\'4\\'/></svg>'">
                 </div>
                 <div class="artist-name">${this._escapeHtml(artist.artist)}</div>
-                <div class="artist-meta">${artist.album_count}개 앨범 · ${artist.song_count}곡</div>
+                <div class="artist-meta">${t('view.albumCount', { count: artist.album_count })} · ${t('view.songCount', { count: artist.song_count })}</div>
             `;
 
             card.addEventListener('click', () => {
@@ -505,7 +505,7 @@ const Library = {
         const res = await fetch(`/api/artists/${encodeURIComponent(artistName)}`);
         const songs = await res.json();
 
-        document.getElementById('artist-detail-meta').textContent = `${songs.length}곡`;
+        document.getElementById('artist-detail-meta').textContent = t('view.songCount', { count: songs.length });
         
         // 재생 버튼 바인딩
         document.getElementById('btn-play-artist').onclick = () => {
@@ -522,7 +522,7 @@ const Library = {
         const autoImgBtn = document.getElementById('btn-auto-artist-image');
         if (autoImgBtn) {
             autoImgBtn.disabled = false;
-            autoImgBtn.textContent = '✨ 프로필 사진 자동 매칭';
+            autoImgBtn.textContent = t('artist.autoMatchOne');
             autoImgBtn.onclick = async () => {
                 autoImgBtn.disabled = true;
                 autoImgBtn.textContent = '✨ 검색 중...';
@@ -710,7 +710,7 @@ const Library = {
         view.classList.remove('hidden');
 
         const liked = this.songs.filter(s => s.liked);
-        document.getElementById('liked-count').textContent = `${liked.length}곡`;
+        document.getElementById('liked-count').textContent = t('view.songCount', { count: liked.length });
 
         const container = document.getElementById('liked-songs-list');
         this.renderSongs(liked, container, {
