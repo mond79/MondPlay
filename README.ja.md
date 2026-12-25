@@ -19,7 +19,7 @@
 - **Windows インストーラー:** [最新版をダウンロード (`MondPlay_Setup.exe`)](https://github.com/mond79/MondPlay/releases/latest)
   - *個人署名なしのオープンソース版のため、Windows SmartScreen が表示された場合は **`詳細情報` → `実行`** をクリックしてください。*
 - **macOS アプリ:** [最新版をダウンロード (`MondPlay_macOS.zip`)](https://github.com/mond79/MondPlay/releases/latest)
-  - *初回起動時は **`右クリック` → `開く`**（または `xattr -cr MondPlay.app`）で起動してください。*
+  - *macOS 15 以降の初回起動時にブロックされた場合は **`完了`** → **`システム設定` → `プライバシーとセキュリティ` → `このまま開く`**（またはターミナルで `xattr -cr MondPlay.app`）。*
 - **システムトレイ & 自動終了:** トレイアイコンからブラウザ起動・モバイル URL コピー・終了を操作でき、全ウィンドウを閉じると 10 秒後に自動終了します（設定で ON/OFF 可能）。
 - **アプリ内自動アップデート:** 設定画面から最新リリースを確認し、**`SHA256SUMS.txt`** 整合性検証付きで安全にアップデートできます。
 

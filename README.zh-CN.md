@@ -19,7 +19,7 @@
 - **Windows 安装包:** [下载最新版本 (`MondPlay_Setup.exe`)](https://github.com/mond79/MondPlay/releases/latest)
   - *未签名开源安装包 — 若弹出 Windows SmartScreen 提示，请点击 **`更多信息` → `仍要运行`**。*
 - **macOS 应用:** [下载最新版本 (`MondPlay_macOS.zip`)](https://github.com/mond79/MondPlay/releases/latest)
-  - *首次运行请 **`右键点击` → `打开`**（或在终端执行 `xattr -cr MondPlay.app`）。*
+  - *macOS 15 及以上首次运行若弹出拦截提示，请点击 **`完成`** → **`系统设置` → `隐私与安全性` → `仍要打开`**（或在终端执行 `xattr -cr MondPlay.app`）。*
 - **系统托盘与自动退出:** 支持系统托盘菜单快速打开、复制手机访问地址与退出，关闭全部窗口 10 秒后自动退出（可在设置中开关）。
 - **应用内自动更新:** 在设置中一键检查 GitHub Releases，并通过 **`SHA256SUMS.txt`** 完整性校验后安全更新。
 

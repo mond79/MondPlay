@@ -20,7 +20,7 @@
 - **Windows Installer:** [Download Latest (`MondPlay_Setup.exe`)](https://github.com/mond79/MondPlay/releases/latest)
   - *Unsigned open-source installer — if Windows SmartScreen appears, click **`More info` → `Run anyway`**.*
 - **macOS App:** [Download Latest (`MondPlay_macOS.zip`)](https://github.com/mond79/MondPlay/releases/latest)
-  - *First launch: **`Right-click` → `Open`** (or `xattr -cr MondPlay.app`).*
+  - *First launch on macOS 15+: if Gatekeeper blocks it, click **`Done`** → **`System Settings` → `Privacy & Security` → `Open Anyway`** (or run `xattr -cr MondPlay.app` in Terminal).*
 - **System Tray & Auto-Quit:** Control Mond Play from the Windows system tray or macOS menu bar. Automatically shuts down 10 seconds after all browser tabs are closed (configurable in Settings & tray menu).
 - **In-App Auto-Update:** Check for new releases right inside Settings with automatic **`SHA256SUMS.txt`** integrity verification.
 

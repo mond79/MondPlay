@@ -16,7 +16,7 @@
 
 ### ⬇️ 원클릭 다운로드 (Windows · macOS · Python 설치 불필요)
 - **Windows 설치파일:** [최신 릴리스 다운로드 (MondPlay_Setup.exe)](https://github.com/mond79/MondPlay/releases/latest) *(개인 서명 미포함 — Windows PC 보호 창이 뜨면 **`추가 정보` → `실행`**)*
-- **macOS 앱:** [최신 릴리스에서 `MondPlay_macOS.zip` 다운로드](https://github.com/mond79/MondPlay/releases/latest) *(처음 실행 시 **`우클릭` → `열기`**)*
+- **macOS 앱:** [최신 릴리스에서 `MondPlay_macOS.zip` 다운로드](https://github.com/mond79/MondPlay/releases/latest) *(최신 macOS(Sequoia 이상) 처음 실행 시 차단 팝업이 뜨면 `완료` → **`시스템 설정` → `개인정보 보호 및 보안` → `확인 없이 열기`** 또는 터미널에서 `xattr -cr MondPlay.app`)*
 - **트레이 아이콘 & 자동 종료:** Windows 시계 옆 시스템 트레이 / macOS 상단 메뉴바에서 열기·모바일 주소 복사·완전 종료를 바로 제어할 수 있으며, 모든 창을 닫으면 10초 후 자동 종료됩니다.
 - **인앱 자동 업데이트:** 설정 창에서 최신 버전을 확인하고 `SHA256SUMS.txt` 무결성 검증 후 원클릭으로 업데이트할 수 있습니다.
 
