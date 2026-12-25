@@ -9,7 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MONDPLAY_MUSIC_DIR=/music
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN grep -vi '^pystray' requirements.txt > /tmp/requirements-docker.txt && \
+    pip install --no-cache-dir -r /tmp/requirements-docker.txt && \
+    rm -f /tmp/requirements-docker.txt
 
 COPY app.py database.py music_scanner.py tag_writer.py updater.py version.py ./
 COPY templates ./templates

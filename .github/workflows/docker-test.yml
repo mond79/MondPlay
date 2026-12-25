@@ -1,0 +1,86 @@
+name: Docker Build & Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - 'requirements.txt'
+      - 'app.py'
+      - 'database.py'
+      - 'updater.py'
+      - 'version.py'
+      - 'templates/login.html'
+      - '.github/workflows/docker-test.yml'
+  workflow_dispatch:
+
+jobs:
+  docker-smoke-test:
+    name: Build & Verify Docker Container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t mondplay:smoke .
+
+      - name: Run container & verify LAN PIN / QR / API end-to-end
+        run: |
+          mkdir -p /tmp/mp_music /tmp/mp_data
+          docker run -d --name mondplay-smoke \
+            -p 127.0.0.1:5050:5000 \
+            -v /tmp/mp_music:/music:ro \
+            -v /tmp/mp_data:/app/data \
+            -e MONDPLAY_DOCKER=1 \
+            -e MONDPLAY_PIN=246810 \
+            -e MONDPLAY_PUBLIC_URL=http://192.168.0.50:5000 \
+            mondplay:smoke
+
+          cleanup() {
+            echo "=== Container Logs ==="
+            docker logs mondplay-smoke || true
+            docker rm -f mondplay-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          READY=0
+          for i in $(seq 1 30); do
+            sleep 1
+            if curl -fsS http://127.0.0.1:5050/api/auth/status >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Docker container failed to become ready"
+            exit 1
+          fi
+
+          # 1. 미인증 접근 차단 검증 (Docker 브리지 IP -> 302 /login & 401 /api/songs)
+          ROOT_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5050/)
+          SONGS_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5050/api/songs)
+          echo "Unauthenticated codes: /=$ROOT_CODE, /api/songs=$SONGS_CODE"
+          test "$ROOT_CODE" = "302"
+          test "$SONGS_CODE" = "401"
+
+          # 2. 틀린 PIN 거부 검증
+          BAD_PIN_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST -H "Content-Type: application/json" \
+            -d '{"pin":"000000"}' http://127.0.0.1:5050/api/auth/pin)
+          test "$BAD_PIN_CODE" = "401"
+
+          # 3. 올바른 PIN 로그인 및 HttpOnly 쿠키 수신
+          OK_PIN_CODE=$(curl -s -c /tmp/cookies.txt -o /dev/null -w "%{http_code}" \
+            -X POST -H "Content-Type: application/json" \
+            -d '{"pin":"246810"}' http://127.0.0.1:5050/api/auth/pin)
+          test "$OK_PIN_CODE" = "200"
+
+          # 4. 인증된 쿠키로 핵심 API & PUBLIC_URL & QR PNG 검증
+          curl -fsS -b /tmp/cookies.txt http://127.0.0.1:5050/api/songs | grep -q '^\['
+          curl -fsS -b /tmp/cookies.txt http://127.0.0.1:5050/api/update/status | grep -q '"mode":"docker"'
+          curl -fsS -b /tmp/cookies.txt http://127.0.0.1:5050/api/network/info | grep -q 'http://192.168.0.50:5000'
+          curl -fsS -b /tmp/cookies.txt http://127.0.0.1:5050/api/network/qr -o /tmp/docker_qr.png
+          python3 -c "d=open('/tmp/docker_qr.png','rb').read(); assert d[:4]==b'\x89PNG' and len(d)>200, len(d); print('Docker E2E smoke test PASSED! qr_bytes=', len(d))"
