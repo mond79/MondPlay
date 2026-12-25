@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=57">
+    <link rel="stylesheet" href="/static/css/style.css?v=58">
     <link rel="stylesheet" href="/static/css/player.css?v=28">
     <link rel="stylesheet" href="/static/css/dialog.css?v=27">
     <link rel="stylesheet" href="/static/css/context-menu.css?v=27">
@@ -1140,6 +1140,16 @@
                     <h4 data-i18n="settings.mobileTitle">모바일 · 태블릿 연결</h4>
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0;">
                         <div>
+                            <div style="font-size: 14px; font-weight: 500;" data-i18n="settings.lanAccessTitle">모바일 · LAN 외부 접속 허용</div>
+                            <div style="font-size: 12px; color: var(--text-tertiary); margin-top: 2px;" data-i18n="settings.lanAccessDesc">공용 Wi-Fi에서는 꺼두면 내 PC 외 모든 외부 접속을 차단합니다 (켜두어도 QR 토큰·6자리 PIN으로 보호)</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="lan-access-toggle" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.05); margin-top: 6px;">
+                        <div>
                             <div style="font-size: 14px; font-weight: 500;" data-i18n="settings.qrTitle">Wi-Fi QR 코드 접속</div>
                             <div style="font-size: 12px; color: var(--text-tertiary); margin-top: 2px;" data-i18n="settings.qrDesc">같은 Wi-Fi의 아이폰·아이패드에서 카메라로 바로 접속합니다</div>
                         </div>
@@ -1581,6 +1591,8 @@
                 </button>
             </div>
             <div class="settings-content mobile-connect-body">
+                <div id="mobile-connect-disabled-notice" class="mobile-lan-disabled-banner hidden" data-i18n="qr.lanDisabledNotice">🔒 현재 설정에서 모바일 · LAN 접속이 꺼져 있습니다. 설정에서 허용한 뒤 이용해 주세요.</div>
+
                 <div class="qr-card-frame">
                     <img id="mobile-connect-qr-img" src="" alt="Mond Play 모바일 접속 QR 코드">
                 </div>
@@ -1594,6 +1606,15 @@
                     <code id="mobile-connect-url" data-i18n="qr.loading">불러오는 중...</code>
                     <button class="btn-secondary mobile-copy-btn" id="btn-copy-mobile-url" data-i18n="qr.copy">복사</button>
                 </div>
+
+                <div id="mobile-connect-pin-row" class="mobile-pin-box hidden">
+                    <div class="mobile-pin-meta">
+                        <span class="mobile-pin-label" data-i18n="qr.pinLabel">🔒 LAN 접속 PIN</span>
+                        <code id="mobile-connect-pin" class="mobile-pin-code">------</code>
+                    </div>
+                    <button type="button" class="btn-secondary mobile-copy-btn" id="btn-rotate-lan-pin" data-i18n="qr.rotatePin">새 PIN</button>
+                </div>
+                <p id="mobile-connect-pin-hint" class="mobile-pin-hint hidden" data-i18n="qr.pinHint">QR 스캔 시 자동 인증되며, 주소 직접 입력 시 위 6자리 PIN이 필요합니다. 새 PIN 발급 시 기존 외부 기기는 자동 로그아웃됩니다.</p>
 
                 <ol class="mobile-connect-steps">
                     <li data-i18n-html="qr.step1">스마트폰·아이패드를 PC와 <strong>같은 Wi-Fi</strong>에 연결하세요.</li>
@@ -1656,18 +1677,18 @@
     </div>
 
     <!-- ═══ JavaScript ═══ -->
-    <script src="/static/js/i18n.js?v=3"></script>
+    <script src="/static/js/i18n.js?v=4"></script>
     <script src="/static/js/color-theme.js?v=33"></script>
-    <script src="/static/js/equalizer.js?v=36"></script>
-    <script src="/static/js/player.js?v=49"></script>
+    <script src="/static/js/equalizer.js?v=37"></script>
+    <script src="/static/js/player.js?v=50"></script>
     <script src="/static/js/library.js?v=41"></script>
     <script src="/static/js/context-menu.js?v=38"></script>
     <script src="/static/js/song-info.js?v=36"></script>
     <script src="/static/js/playlist.js?v=33"></script>
     <script src="/static/js/mini-player.js?v=38"></script>
     <script src="/static/js/stats.js?v=35"></script>
-    <script src="/static/js/visualizer.js?v=35"></script>
-    <script src="/static/js/app.js?v=48"></script>
+    <script src="/static/js/visualizer.js?v=37"></script>
+    <script src="/static/js/app.js?v=49"></script>
     <script src="/static/js/wrapped.js?v=30"></script>
     
     <!-- PWA Service Worker Registration -->

@@ -5,7 +5,7 @@
 
 #define MyAppName      "Mond Play"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.1.1"
 #endif
 #define MyAppPublisher "Mond"
 #define MyAppURL       "https://github.com/mond79/MondPlay"

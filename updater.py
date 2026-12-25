@@ -62,7 +62,15 @@ def is_newer_version(latest_str, current_str=APP_VERSION):
 
 
 def detect_runtime_mode():
-    """현재 실행 환경(Windows 설치형 exe / macOS .app / 소스 실행)을 판별합니다."""
+    """현재 실행 환경(Windows 설치형 exe / macOS .app / Docker / 소스 실행)을 판별합니다."""
+    if os.environ.get('MONDPLAY_DOCKER') == '1':
+        return {
+            'platform': 'linux',
+            'frozen': False,
+            'mode': 'docker',
+            'can_auto_install': False,
+        }
+
     frozen = bool(getattr(sys, 'frozen', False))
     if sys.platform == 'win32':
         plat = 'windows'

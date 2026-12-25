@@ -142,11 +142,17 @@ const Player = {
         audio.addEventListener('play', () => {
             this.isPlaying = true;
             this._updatePlayButton();
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'playing';
+            }
         });
 
         audio.addEventListener('pause', () => {
             this.isPlaying = false;
             this._updatePlayButton();
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'paused';
+            }
             this._saveRememberedPosition(this._playingSong || this.currentSong(), true);
         });
 
@@ -977,16 +983,29 @@ const Player = {
             }]
         });
 
-        navigator.mediaSession.setActionHandler('play', () => this.togglePlay());
-        navigator.mediaSession.setActionHandler('pause', () => this.togglePlay());
+        navigator.mediaSession.setActionHandler('play', () => {
+            this.audio.volume = this.volume;
+            this.audio.play().catch(() => {});
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+            this.audio.pause();
+        });
         navigator.mediaSession.setActionHandler('previoustrack', () => this.prev());
         navigator.mediaSession.setActionHandler('nexttrack', () => this.next());
         navigator.mediaSession.setActionHandler('seekbackward', () => {
             this.audio.currentTime = Math.max(0, this.audio.currentTime - 10);
         });
         navigator.mediaSession.setActionHandler('seekforward', () => {
-            this.audio.currentTime = Math.min(this.audio.duration, this.audio.currentTime + 10);
+            this.audio.currentTime = Math.min(this.audio.duration || 0, this.audio.currentTime + 10);
         });
+        try {
+            navigator.mediaSession.setActionHandler('seekto', (details) => {
+                if (details && typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+                    this.audio.currentTime = Math.max(0, Math.min(this.audio.duration || details.seekTime, details.seekTime));
+                }
+            });
+        } catch (_) {}
+        navigator.mediaSession.playbackState = this.isPlaying ? 'playing' : 'paused';
     },
 
     // ─── LRC 가사 파싱 ───

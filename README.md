@@ -89,10 +89,10 @@ Most desktop local music players feel dated or lack seamless mobile access, whil
 |---------|-------------|
 | 🌐 **4 UI & Tray Languages** | **English, 한국어, 日本語, 简体中文** with browser/OS auto-detection — switches UI and system tray instantly without reload |
 | 🔄 **In-App Auto-Update** | Checks GitHub Releases in Settings, verifies **`SHA256SUMS.txt`**, and auto-upgrades on Windows (safe Finder download on macOS) |
-| 📷 **Same Wi-Fi QR Code Connect** | Offline QR code for instant iPhone/iPad access over local Wi-Fi — installable as a standalone PWA |
+| 📷 **Same Wi-Fi QR + 6-Digit PIN** | Offline QR code with automatic session token for iPhone/iPad (PWA + lock-screen background playback); manual LAN entry requires a 6-digit PIN (5-attempt lockout, toggleable in Settings) |
 | 📊 **Listening Stats & Year Wrapped** | Top artists, top tracks, genre chart, 7-day activity, and Spotify Wrapped-style story recap |
 | ⌨️ **Media Keys & Global Shortcuts** | OS hardware media keys + `Space`, `←/→`, `Shift+←/→`, `↑/↓`, `M`, `R`, `S`, `F`, `Ctrl+F`, `?` |
-| 🔒 **Local-First Security** | Same-Origin/CSRF protection, localhost isolation for PC filesystem & updater APIs, SQL allowlists, Pillow image re-encoding, and XSS hardening |
+| 🔒 **Local-First Security** | Localhost-exempt + LAN QR token & 6-digit PIN lock, Same-Origin/CSRF checks, localhost isolation for admin/updater APIs, SQL allowlists, Pillow image re-encoding, and XSS hardening |
 
 ---
 
@@ -115,7 +115,19 @@ pip install -r requirements.txt
 - **Windows:** `python launcher.py` (or double-click `run.bat`)
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh` (or `python3 launcher.py`)
 - **Open in Browser:** `http://localhost:5000`
-- **Phone / iPad:** Click **`Phone / iPad Connect`** in the bottom-left sidebar and scan the QR code on the same Wi-Fi.
+- **Phone / iPad:** Click **`Phone / iPad Connect`** in the bottom-left sidebar and scan the QR code on the same Wi-Fi (or enter the 6-digit PIN).
+
+### 🐳 Run with Docker Compose
+
+```bash
+cp .env.example .env
+# Edit docker-compose.yml to mount your music folder (./music:/music:ro)
+docker compose up -d
+```
+
+- Set `MONDPLAY_PUBLIC_URL=http://<YOUR_LAN_IP>:5000` so the mobile QR code points to your host LAN IP.
+- Set `MONDPLAY_PIN=123456` for a custom PIN, or check `docker logs mondplay` for the auto-generated 6-digit PIN.
+- Music folders are mounted read-only (`:ro`) by default to keep your audio library safe; database and cache persist in `./data`.
 
 ---
 

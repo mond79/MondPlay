@@ -10,10 +10,12 @@ import time
 import json
 import base64
 import hashlib
+import hmac
 import mimetypes
+import secrets
 import threading
 import urllib.parse
-from flask import Flask, render_template, request, jsonify, send_file, Response, abort
+from flask import Flask, render_template, request, jsonify, send_file, Response, abort, redirect, make_response
 from PIL import Image
 
 import database as db
@@ -197,10 +199,13 @@ def _is_local_request():
 
 
 def _require_local_client():
-    """PC 파일시스템 탐색·초기화 등 관리성 API를 localhost로 제한합니다."""
-    if not _is_local_request():
-        return jsonify({'error': '이 기능은 PC(localhost)에서만 사용할 수 있습니다'}), 403
-    return None
+    """PC 파일시스템 탐색·초기화 등 관리성 API를 localhost로 제한합니다.
+    (Docker 모드에서는 PIN 인증을 통과한 세션에 한해 컨테이너 내부 관리 허용)"""
+    if _is_local_request():
+        return None
+    if _is_docker_mode() and _is_lan_authenticated():
+        return None
+    return jsonify({'error': '이 기능은 PC(localhost)에서만 사용할 수 있습니다'}), 403
 
 
 def _is_same_origin(origin_header):
@@ -241,7 +246,9 @@ _shutdown_monitor_thread = None
 
 
 def _is_auto_shutdown_enabled():
-    """SQLite 설정에서 창 모두 닫힘 시 자동 종료 활성화 여부를 조회합니다. (기본값: 활성화)"""
+    """SQLite 설정에서 창 모두 닫힘 시 자동 종료 활성화 여부를 조회합니다. (기본값: 활성화, Docker에서는 비활성)"""
+    if _is_docker_mode():
+        return False
     return db.get_setting('auto_shutdown_on_close', '1') != '0'
 
 
@@ -257,6 +264,102 @@ def _get_language_setting():
     """SQLite 설정에서 저장된 UI 언어 코드를 조회합니다. (기본값: auto)"""
     lang = db.get_setting('language', 'auto') or 'auto'
     return lang if lang in _SUPPORTED_LANGS else 'auto'
+
+
+# ─── LAN 접근 제어 & QR 자동 토큰 / 6자리 PIN 인증 ───
+_LAN_COOKIE_NAME = 'mondplay_lan_auth'
+_LAN_COOKIE_MAX_AGE = 30 * 24 * 3600
+_pin_lock = threading.Lock()
+_pin_failures = {}  # remote_ip -> {'count': int, 'locked_until': float}
+
+
+def _is_docker_mode():
+    return os.environ.get('MONDPLAY_DOCKER') == '1'
+
+
+def _is_lan_access_enabled():
+    """외부 LAN 기기(폰·아이패드) 접속 허용 여부 (기본값: 허용)"""
+    if _is_docker_mode():
+        return True
+    return db.get_setting('lan_access_enabled', '1') != '0'
+
+
+def _get_or_create_lan_secret():
+    secret = db.get_setting('lan_session_secret', '')
+    if not secret:
+        secret = secrets.token_hex(32)
+        db.set_setting('lan_session_secret', secret)
+    return secret
+
+
+def _get_or_create_lan_pin():
+    env_pin = (os.environ.get('MONDPLAY_PIN') or '').strip()
+    if 4 <= len(env_pin) <= 12:
+        return env_pin
+    pin = db.get_setting('lan_pin', '')
+    if not pin:
+        pin = f'{secrets.randbelow(1000000):06d}'
+        db.set_setting('lan_pin', pin)
+    return pin
+
+
+def _rotate_lan_pin():
+    """새 6자리 PIN과 새 세션 키를 발급해 기존 외부 기기 세션·QR 토큰을 모두 무효화합니다."""
+    new_pin = f'{secrets.randbelow(1000000):06d}'
+    new_secret = secrets.token_hex(32)
+    db.set_setting('lan_pin', new_pin)
+    db.set_setting('lan_session_secret', new_secret)
+    with _pin_lock:
+        _pin_failures.clear()
+    return new_pin
+
+
+def _compute_lan_qr_token():
+    secret = _get_or_create_lan_secret()
+    pin = _get_or_create_lan_pin()
+    return hmac.new(secret.encode('utf-8'), f'qr:{pin}'.encode('utf-8'), hashlib.sha256).hexdigest()[:32]
+
+
+def _compute_lan_cookie_value():
+    secret = _get_or_create_lan_secret()
+    pin = _get_or_create_lan_pin()
+    return hmac.new(secret.encode('utf-8'), f'cookie:{pin}'.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def _is_lan_authenticated():
+    """현재 요청이 PC 로컬이거나 유효한 LAN 세션 쿠키를 가지고 있는지 확인합니다."""
+    if os.environ.get('MONDPLAY_NO_AUTH') == '1':
+        return True
+    if _is_local_request():
+        return True
+    cookie_val = request.cookies.get(_LAN_COOKIE_NAME) or ''
+    if not cookie_val:
+        return False
+    return hmac.compare_digest(cookie_val, _compute_lan_cookie_value())
+
+
+def _attach_lan_auth_cookie(resp):
+    resp.set_cookie(
+        _LAN_COOKIE_NAME,
+        _compute_lan_cookie_value(),
+        max_age=_LAN_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite='Lax',
+        path='/',
+    )
+    return resp
+
+
+def _bootstrap_docker_music_dir():
+    """Docker 실행 시 /music 볼륨이 마운트되어 있고 등록 폴더가 없으면 자동 등록·스캔합니다."""
+    if not _is_docker_mode():
+        return
+    music_dir = os.environ.get('MONDPLAY_MUSIC_DIR', '/music')
+    if os.path.isdir(music_dir) and not db.get_music_folders():
+        db.add_music_folder(music_dir)
+        print(f'[Mond Play Docker] 음악 폴더 자동 등록: {music_dir}')
+    if os.environ.get('MONDPLAY_NO_AUTH') != '1':
+        print(f'[Mond Play Docker] 접속 PIN: {_get_or_create_lan_pin()}')
 
 
 def register_shutdown_callback(callback):
@@ -329,11 +432,32 @@ def start_auto_shutdown_monitor(grace_sec=10.0, silent_ttl_sec=90.0):
     _shutdown_monitor_thread.start()
 
 
+_PUBLIC_AUTH_PATHS = {'/login', '/auth/qr', '/api/auth/pin', '/api/auth/status', '/manifest.json', '/service-worker.js'}
+
+
 @app.before_request
 def guard_cross_site_api():
-    """외부 웹사이트에서 localhost/LAN API를 무단 호출하는 CSRF·교차 출처 요청을 차단합니다."""
+    """외부 웹사이트의 CSRF·교차 출처 요청 및 미인증 공용 Wi-Fi LAN 접속을 차단합니다."""
     global _last_stream_activity
-    if not request.path.startswith('/api/'):
+    path = request.path
+
+    # 1. LAN 접속 제어 및 외부 기기 PIN/QR 세션 인증 (PC localhost는 항상 무인증 허용)
+    if not _is_local_request() and not path.startswith('/static/'):
+        if not _is_lan_access_enabled():
+            if path.startswith('/api/'):
+                return jsonify({'error': 'PC 설정에서 모바일·LAN 접속이 비활성화되어 있습니다'}), 403
+            return Response(
+                '<h3>Mond Play: LAN access is disabled in PC Settings.</h3>',
+                status=403,
+                mimetype='text/html; charset=utf-8',
+            )
+        if path not in _PUBLIC_AUTH_PATHS and not _is_lan_authenticated():
+            if path.startswith('/api/'):
+                return jsonify({'error': 'LAN PIN authentication required', 'auth_required': True}), 401
+            return redirect('/login')
+
+    # 2. API 교차 출처(CSRF) 방어
+    if not path.startswith('/api/'):
         return None
     sec_fetch_site = (request.headers.get('Sec-Fetch-Site') or '').lower()
     if sec_fetch_site == 'cross-site':
@@ -342,7 +466,7 @@ def guard_cross_site_api():
         origin = request.headers.get('Origin')
         if origin is not None and not _is_same_origin(origin):
             return jsonify({'error': '허용되지 않은 출처의 요청입니다'}), 403
-    if request.path.startswith('/api/songs/') and request.path.endswith('/stream'):
+    if path.startswith('/api/songs/') and path.endswith('/stream'):
         _last_stream_activity = time.time()
     return None
 
@@ -379,6 +503,89 @@ mimetypes.add_type('audio/ogg', '.ogg')
 def index():
     """메인 페이지"""
     return render_template('index.html')
+
+
+@app.route('/login')
+def login_page():
+    """외부 LAN 기기용 6자리 PIN 인증 페이지"""
+    if _is_lan_authenticated():
+        return redirect('/')
+    return render_template('login.html')
+
+
+@app.route('/auth/qr')
+def auth_qr_login():
+    """PC QR 코드에 담긴 보안 토큰으로 모바일·아이패드를 원클릭 자동 인증합니다."""
+    token = (request.args.get('token') or '').strip()
+    if token and hmac.compare_digest(token, _compute_lan_qr_token()):
+        resp = make_response(redirect('/'))
+        return _attach_lan_auth_cookie(resp)
+    return redirect('/login?invalid=1')
+
+
+@app.route('/api/auth/status', methods=['GET'])
+def api_auth_status():
+    """현재 클라이언트의 인증 상태 및 LAN 허용 여부 조회"""
+    return jsonify({
+        'authenticated': _is_lan_authenticated(),
+        'is_local': _is_local_request(),
+        'lan_enabled': _is_lan_access_enabled(),
+    })
+
+
+@app.route('/api/auth/pin', methods=['POST'])
+def api_auth_pin():
+    """외부 LAN 기기 6자리 PIN 검증 (IP당 5회 연속 실패 시 60초 잠금)"""
+    remote_ip = request.remote_addr or 'unknown'
+    now = time.time()
+
+    with _pin_lock:
+        rec = _pin_failures.get(remote_ip)
+        if rec and rec.get('locked_until', 0) > now:
+            retry_after = int(rec['locked_until'] - now) + 1
+            return jsonify({'error': 'Too many attempts', 'retry_after': retry_after}), 429
+
+    data = request.get_json(silent=True) or {}
+    submitted = str(data.get('pin') or '').strip()
+    expected = _get_or_create_lan_pin()
+
+    if submitted and hmac.compare_digest(submitted, expected):
+        with _pin_lock:
+            _pin_failures.pop(remote_ip, None)
+        resp = make_response(jsonify({'success': True}))
+        return _attach_lan_auth_cookie(resp)
+
+    with _pin_lock:
+        rec = _pin_failures.get(remote_ip) or {'count': 0, 'locked_until': 0.0}
+        rec['count'] += 1
+        if rec['count'] >= 5:
+            rec['locked_until'] = now + 300.0
+            rec['count'] = 0
+        _pin_failures[remote_ip] = rec
+
+    return jsonify({'error': 'Invalid PIN'}), 401
+
+
+@app.route('/api/settings/lan-access', methods=['PUT'])
+def api_set_lan_access():
+    """모바일·LAN 외부 접속 허용 ON/OFF 설정 (PC 로컬 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get('enabled', True))
+    db.set_setting('lan_access_enabled', '1' if enabled else '0')
+    return jsonify({'success': True, 'enabled': enabled})
+
+
+@app.route('/api/settings/lan-pin/rotate', methods=['POST'])
+def api_rotate_lan_pin():
+    """새 6자리 LAN 접속 PIN 및 QR 토큰 재발급 (PC 로컬 전용 — 기존 외부 세션 즉시 만료)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+    new_pin = _rotate_lan_pin()
+    return jsonify({'success': True, 'pin': new_pin})
 
 @app.route('/manifest.json')
 def serve_manifest():
@@ -1748,33 +1955,60 @@ def _get_active_port():
     return 5000
 
 
+def _get_public_base_url():
+    """Docker 등 환경에서 MONDPLAY_PUBLIC_URL이 지정된 경우 정규화된 기본 URL을 반환합니다."""
+    raw = (os.environ.get('MONDPLAY_PUBLIC_URL') or '').strip().rstrip('/')
+    if raw and (raw.startswith('http://') or raw.startswith('https://')):
+        return raw
+    return ''
+
+
 @app.route('/api/network/info')
 def api_network_info():
-    """같은 Wi-Fi 모바일/아이패드 접속용 주소 정보 반환"""
+    """같은 Wi-Fi 모바일/아이패드 접속용 주소·보안 PIN 정보 반환"""
     ips = _detect_local_ips()
     port = _get_active_port()
     primary_ip = ips[0]
-    return jsonify({
+    public_url = _get_public_base_url()
+    is_admin = _is_local_request() or (_is_docker_mode() and _is_lan_authenticated())
+    default_url = public_url or f'http://{primary_ip}:{port}'
+    payload = {
         'primary_ip': primary_ip,
         'ips': ips,
         'port': port,
-        'url': f'http://{primary_ip}:{port}',
-        'urls': [f'http://{ip}:{port}' for ip in ips]
-    })
+        'url': default_url,
+        'public_url': public_url,
+        'urls': [public_url] if public_url else [f'http://{ip}:{port}' for ip in ips],
+        'lan_enabled': _is_lan_access_enabled(),
+        'is_local': is_admin,
+    }
+    if is_admin:
+        payload['pin'] = _get_or_create_lan_pin()
+    return jsonify(payload)
 
 
 @app.route('/api/network/qr')
 def api_network_qr():
-    """로컬 접속 URL의 QR 코드 PNG 이미지를 오프라인에서 즉시 생성하여 반환"""
+    """로컬 접속용 보안 QR 코드 PNG 이미지를 오프라인에서 즉시 생성하여 반환 (PC 로컬/Docker 인증 관리자 전용)"""
+    blocked = _require_local_client()
+    if blocked:
+        return blocked
+
     import io
     import qrcode
 
     ips = _detect_local_ips()
     port = _get_active_port()
+    public_url = _get_public_base_url()
     requested_ip = (request.args.get('ip') or '').strip()
-    # 보안상 현재 서버의 유효 IP 목록에 포함된 주소만 허용
-    target_ip = requested_ip if requested_ip in ips else ips[0]
-    target_url = f'http://{target_ip}:{port}'
+    qr_token = _compute_lan_qr_token()
+
+    if public_url:
+        target_url = f'{public_url}/auth/qr?token={qr_token}'
+    else:
+        # 보안상 현재 서버의 유효 IP 목록에 포함된 주소만 허용
+        target_ip = requested_ip if requested_ip in ips else ips[0]
+        target_url = f'http://{target_ip}:{port}/auth/qr?token={qr_token}'
 
     qr = qrcode.QRCode(
         version=None,
@@ -2037,5 +2271,6 @@ if __name__ == '__main__':
         print(f"  📱 네트워크: http://{local_ip}:5000  (같은 Wi-Fi의 폰/태블릿에서 접속)")
     else:
         print("  🛠️  디버그 모드 활성화 (보안상 127.0.0.1 로컬 전용으로 바인딩)")
+    _bootstrap_docker_music_dir()
     start_folder_watcher()
     app.run(debug=debug_mode, host=run_host, port=5000)

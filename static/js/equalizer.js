@@ -71,9 +71,25 @@ const Equalizer = {
         this.isNormEnabled = savedNorm === 'true';
     },
 
+    // 모바일(iOS/iPadOS/Android) 판별 — 화면 잠금·백그라운드 오디오 재생 보호용
+    _isMobileDevice() {
+        const ua = navigator.userAgent || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isAndroid = /Android/i.test(ua);
+        return isIOS || isAndroid;
+    },
+
     // 실제 Web Audio API 초기화 (최초 재생 시 호출됨)
     _initAudioContext() {
         if (this.audioCtx) return;
+
+        // 모바일 브라우저는 AudioContext.createMediaElementSource 연결 시
+        // 화면이 꺼지면 OS가 AudioContext를 강제 정지시켜 백그라운드 재생이 끊기므로
+        // 순수 네이티브 <audio> 파이프라인을 유지합니다.
+        if (this._isMobileDevice()) {
+            this.isMobileBypass = true;
+            return;
+        }
 
         const audioEl = Player.audio;
         if (!audioEl) {

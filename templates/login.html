@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mond Play — PIN</title>
+    <link rel="icon" type="image/png" href="/static/img/icon-192.png">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at top, #1f1b2e 0%, #0d0d12 65%);
+            color: #f5f5f7;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Noto Sans JP", "Noto Sans SC", sans-serif;
+            padding: 20px;
+        }
+        .card {
+            width: 100%;
+            max-width: 380px;
+            background: rgba(24, 24, 32, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 20px;
+            padding: 32px 26px;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+            text-align: center;
+        }
+        .logo-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+        .logo-row img {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+        }
+        .brand {
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+        .brand span { color: #fc3c44; }
+        h1 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+        .desc {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.65);
+            line-height: 1.5;
+            margin-bottom: 22px;
+        }
+        .pin-input {
+            width: 100%;
+            padding: 14px 16px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.06);
+            color: #ffffff;
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: 0.35em;
+            text-align: center;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .pin-input:focus {
+            border-color: #fc3c44;
+            box-shadow: 0 0 0 3px rgba(252, 60, 68, 0.22);
+        }
+        .submit-btn {
+            width: 100%;
+            margin-top: 14px;
+            padding: 13px 16px;
+            border: none;
+            border-radius: 12px;
+            background: #fc3c44;
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.15s, transform 0.1s;
+        }
+        .submit-btn:hover { opacity: 0.92; }
+        .submit-btn:active { transform: scale(0.99); }
+        .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .error {
+            min-height: 20px;
+            margin-top: 12px;
+            font-size: 13px;
+            color: #ff6b72;
+        }
+        .hint {
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.5);
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <div class="logo-row">
+            <img src="/static/img/icon-192.png" alt="Mond Play">
+            <div class="brand"><span>Mond</span>Play</div>
+        </div>
+        <h1 id="t-title">Enter Access PIN</h1>
+        <p class="desc" id="t-desc">Enter the 6-digit PIN shown in Mond Play on your PC, or scan the QR code to connect automatically.</p>
+
+        <form id="pin-form" autocomplete="off">
+            <input
+                type="password"
+                id="pin-input"
+                class="pin-input"
+                inputmode="numeric"
+                maxlength="12"
+                placeholder="••••••"
+                autofocus
+                required
+            >
+            <button type="submit" id="btn-submit" class="submit-btn">Unlock</button>
+        </form>
+
+        <div id="error-msg" class="error"></div>
+        <p class="hint" id="t-hint">PC: Sidebar → Phone / iPad Connect (QR &amp; PIN)</p>
+    </main>
+
+    <script>
+        (function () {
+            const STRINGS = {
+                ko: {
+                    title: '접속 PIN 입력',
+                    desc: 'PC의 Mond Play에 표시된 6자리 PIN을 입력하거나, QR 코드를 스캔하면 자동으로 접속됩니다.',
+                    btn: '접속하기',
+                    hint: 'PC 확인 위치: 좌측 하단 「폰/아이패드 연결」',
+                    invalid: 'PIN이 일치하지 않습니다. PC 화면의 6자리 숫자를 확인해 주세요.',
+                    expired: 'QR 토큰이 만료되었거나 변경되었습니다. 새 QR을 스캔하거나 PIN을 입력해 주세요.',
+                    locked: '시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.',
+                    netErr: '서버에 연결할 수 없습니다.'
+                },
+                en: {
+                    title: 'Enter Access PIN',
+                    desc: 'Enter the 6-digit PIN shown in Mond Play on your PC, or scan the QR code to connect automatically.',
+                    btn: 'Unlock',
+                    hint: 'Find on PC: Sidebar → Phone / iPad Connect',
+                    invalid: 'Incorrect PIN. Check the 6-digit code on your PC.',
+                    expired: 'This QR code has expired. Scan the latest QR code or enter the PIN.',
+                    locked: 'Too many failed attempts. Please wait a minute and try again.',
+                    netErr: 'Could not reach the server.'
+                },
+                ja: {
+                    title: 'アクセス PIN を入力',
+                    desc: 'PC の Mond Play に表示される 6 桁の PIN を入力するか、QR コードをスキャンすると自動接続されます。',
+                    btn: '接続する',
+                    hint: 'PC での確認: サイドバー →「スマホ / iPad 接続」',
+                    invalid: 'PIN が正しくありません。PC 画面の 6 桁の数字を確認してください。',
+                    expired: 'QR トークンが更新されました。最新の QR を読み取るか PIN を入力してください。',
+                    locked: '試行回数が上限を超えました。少し待ってから再試行してください。',
+                    netErr: 'サーバーに接続できませんでした。'
+                },
+                'zh-CN': {
+                    title: '输入访问 PIN 码',
+                    desc: '请输入电脑端 Mond Play 显示的 6 位 PIN 码，或直接扫描二维码自动连接。',
+                    btn: '解锁访问',
+                    hint: '电脑端查看：侧边栏 →「手机 / iPad 连接」',
+                    invalid: 'PIN 码不正确，请检查电脑端显示的 6 位数字。',
+                    expired: '二维码已更新或失效，请重新扫码或输入 PIN 码。',
+                    locked: '尝试次数过多，请稍后再试。',
+                    netErr: '无法连接到服务器。'
+                }
+            };
+
+            const rawLang = (navigator.language || 'en').toLowerCase();
+            const lang = rawLang.startsWith('ko') ? 'ko'
+                : rawLang.startsWith('ja') ? 'ja'
+                : rawLang.startsWith('zh') ? 'zh-CN' : 'en';
+            const S = STRINGS[lang] || STRINGS.en;
+
+            document.documentElement.lang = lang;
+            document.getElementById('t-title').textContent = S.title;
+            document.getElementById('t-desc').textContent = S.desc;
+            document.getElementById('btn-submit').textContent = S.btn;
+            document.getElementById('t-hint').textContent = S.hint;
+
+            const errEl = document.getElementById('error-msg');
+            if (new URLSearchParams(window.location.search).get('invalid') === '1') {
+                errEl.textContent = S.expired;
+            }
+
+            const form = document.getElementById('pin-form');
+            const input = document.getElementById('pin-input');
+            const btn = document.getElementById('btn-submit');
+
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const pin = input.value.trim();
+                if (!pin) return;
+                errEl.textContent = '';
+                btn.disabled = true;
+                try {
+                    const res = await fetch('/api/auth/pin', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ pin })
+                    });
+                    if (res.ok) {
+                        window.location.replace('/');
+                        return;
+                    }
+                    errEl.textContent = res.status === 429 ? S.locked : S.invalid;
+                    input.select();
+                } catch (_) {
+                    errEl.textContent = S.netErr;
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

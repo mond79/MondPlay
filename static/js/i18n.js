@@ -34,7 +34,7 @@ const I18n = {
     async _loadDict(lang) {
         if (this._cache[lang]) return this._cache[lang];
         try {
-            const res = await fetch(`/static/i18n/${encodeURIComponent(lang)}.json?v=1`, { cache: 'no-cache' });
+            const res = await fetch(`/static/i18n/${encodeURIComponent(lang)}.json?v=2`, { cache: 'no-cache' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             this._cache[lang] = data;

@@ -805,16 +805,10 @@ const Visualizer = {
         if (!Player.isPlaying) {
             return;
         }
-        if (!Equalizer.analyser) {
-            if (window.Equalizer) Equalizer.resume();
-            if (!Equalizer.analyser) return;
+        const hasRealAnalyser = !!Equalizer.analyser;
+        if (!hasRealAnalyser && window.Equalizer && !Equalizer.isMobileBypass) {
+            Equalizer.resume();
         }
-
-        const bufferLength = Equalizer.analyser.frequencyBinCount;
-        if (!this._freqData || this._freqData.length !== bufferLength) {
-            this._freqData = new Uint8Array(bufferLength);
-        }
-        Equalizer.analyser.getByteFrequencyData(this._freqData);
 
         const isFullSpectrum = this.mode === 'visualizer';
         const barCount = isFullSpectrum ? 64 : 48;
@@ -823,6 +817,15 @@ const Visualizer = {
         const barWidth = Math.max(3, (totalWidth - gap * (barCount - 1)) / barCount);
         const startX = (width - (barWidth * barCount + gap * (barCount - 1))) / 2;
         const maxBarHeight = height * (isFullSpectrum ? 0.92 : 0.52);
+
+        let bufferLength = 0;
+        if (Equalizer.analyser) {
+            bufferLength = Equalizer.analyser.frequencyBinCount;
+            if (!this._freqData || this._freqData.length !== bufferLength) {
+                this._freqData = new Uint8Array(bufferLength);
+            }
+            Equalizer.analyser.getByteFrequencyData(this._freqData);
+        }
 
         // 낮은 볼륨으로 들을 때도 스펙트럼 막대가 시각적으로 살아 움직이도록 게인 보정
         const vol = Player.volume || 1;
@@ -838,11 +841,55 @@ const Visualizer = {
             : (this._cachedAmbientGrad || 'rgba(255,255,255,0.65)');
 
         const radius = Math.min(barWidth * 0.5, 4);
+        const curSong = (typeof Player.currentSong === 'function') ? Player.currentSong() : null;
+        const songSeed = curSong ? ((Number(curSong.id) || 1) * 2654435761 >>> 0) : 1337;
+        const genreStr = String((curSong && curSong.genre) || '').toLowerCase();
+        const isEnergetic = /dance|pop|hip|rap|rock|metal|electro|edm|k-pop|j-pop|house|club/.test(genreStr);
+        const isCalm = /ballad|classical|jazz|acoustic|piano|lounge|발라드/.test(genreStr);
+        const bpm = (curSong && Number(curSong.bpm) >= 55 && Number(curSong.bpm) <= 210)
+            ? Number(curSong.bpm)
+            : (isCalm ? (70 + (songSeed % 22)) : (isEnergetic ? (114 + (songSeed % 28)) : (92 + (songSeed % 34))));
+        const audioSec = (Player.audio && Number.isFinite(Player.audio.currentTime))
+            ? Player.audio.currentTime
+            : (performance.now() * 0.001);
+        const beatPhase = (audioSec * bpm) / 60;
+        const beatPulse = Math.pow(Math.max(0, Math.cos(beatPhase * Math.PI)), isEnergetic ? 4 : 2.2);
+        const halfBeat = Math.pow(Math.max(0, Math.sin(beatPhase * Math.PI * 0.5 + (songSeed % 7))), 2);
+        // 곡 진행 구간(인트로·절·후렴)에 따른 자연스러운 에너지 변화
+        const sectionEnergy = 0.72 + 0.28 * Math.sin(audioSec * 0.17 + (songSeed % 13));
+        const p1 = ((songSeed % 97) / 97) * Math.PI * 2;
+        const p2 = (((songSeed >> 7) % 89) / 89) * Math.PI * 2;
+        const p3 = (((songSeed >> 14) % 83) / 83) * Math.PI * 2;
+        const bassWeight = isEnergetic ? 0.92 : (isCalm ? 0.52 : 0.72);
+        const energyScale = isCalm ? 0.72 : (isEnergetic ? 1.0 : 0.86);
+
         ctx.beginPath();
 
         for (let i = 0; i < barCount; i++) {
-            const sampleIdx = Math.min(bufferLength - 1, Math.floor((i / barCount) * bufferLength * 0.68));
-            const rawVal = Math.min(1, (this._freqData[sampleIdx] / 255) * volBoost);
+            let rawVal = 0;
+            if (bufferLength > 0) {
+                const sampleIdx = Math.min(bufferLength - 1, Math.floor((i / barCount) * bufferLength * 0.68));
+                rawVal = Math.min(1, (this._freqData[sampleIdx] / 255) * volBoost);
+            } else {
+                // 모바일 백그라운드 재생 보호 모드: 곡별 ID·BPM·장르·재생 시점 기반 멀티밴드 리듬 스펙트럼
+                const norm = i / Math.max(1, barCount - 1);
+                const band = norm < 0.28 ? 'bass' : (norm < 0.72 ? 'mid' : 'high');
+                const f1 = Math.sin(audioSec * (2.6 + (songSeed % 5) * 0.45) + i * (0.29 + (songSeed % 3) * 0.09) + p1);
+                const f2 = Math.cos(audioSec * (4.8 + (songSeed % 4) * 0.6) - i * (0.42 + (songSeed % 4) * 0.07) + p2);
+                const f3 = Math.sin(audioSec * (7.9 + (songSeed % 6) * 0.5) + i * 0.71 + p3);
+                let val;
+                if (band === 'bass') {
+                    const bassEnv = 1 - (norm / 0.28) * 0.25;
+                    val = (0.24 + 0.52 * beatPulse * bassWeight + 0.16 * (f1 * 0.5 + 0.5)) * bassEnv;
+                } else if (band === 'mid') {
+                    const midCenter = 1 - Math.abs(norm - 0.5) * 1.1;
+                    val = 0.20 + 0.34 * halfBeat + 0.24 * (f1 * 0.5 + 0.5) + 0.16 * (f2 * 0.5 + 0.5) * midCenter;
+                } else {
+                    const highTaper = 1 - ((norm - 0.72) / 0.28) * 0.45;
+                    val = (0.14 + 0.32 * Math.abs(f3) + 0.22 * (f2 * 0.5 + 0.5) + 0.18 * beatPulse * 0.5) * highTaper;
+                }
+                rawVal = Math.max(0.06, Math.min(0.95, val * sectionEnergy * energyScale));
+            }
             const targetH = Math.pow(rawVal, 1.05) * maxBarHeight;
 
             // 즉각적인 비트 반응(상승 0.72) + 부드러운 하강(0.28)

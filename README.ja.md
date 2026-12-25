@@ -89,7 +89,7 @@
 |------|------|
 | 🌐 **4言語 UI & システムトレイ対応** | **日本語・English・한국어・简体中文**をブラウザ/OS から自動検出、リロードなしで UI とトレイメニューを即時切替 |
 | 🔄 **アプリ内自動アップデート** | 設定画面で GitHub Releases を自動確認、**`SHA256SUMS.txt`** 整合性検証後に Windows は自動アップグレード（macOS は Downloads 保存＋Finder 表示） |
-| 📷 **同じ Wi-Fi の QR コード接続** | ローカル IP 自動検出のオフライン QR コードを表示 — iPhone・iPad のカメラで読み取るだけで即アクセス（PWA インストール対応） |
+| 📷 **同じ Wi-Fi の QR 自動認証 & 6桁 PIN ロック** | オフライン QR 読み取りで自動ログイン（ロック画面バックグラウンド再生・PWA 対応）。URL 直接アクセス時は 6 桁 PIN で保護（5回誤入力で5分ロック・設定で LAN 接続 ON/OFF 可） |
 | 📊 **再生統計 & 年間まとめ (Wrapped)** | トップアーティスト・トップトラック・ジャンル分布・直近 7 日間チャート＋ストーリー形式の年間リキャップ |
 | ⌨️ **メディアキー & グローバルショートカット** | 物理メディアキー＋ `Space`, `←/→`, `Shift+←/→`, `↑/↓`, `M`, `R`, `S`, `F`, `Ctrl+F`, `?` に対応 |
 | 🔒 **ローカル優先セキュリティ設計** | Same-Origin/CSRF 防御、PC ファイル参照・初期化・更新 API の `localhost` 隔離、SQL ホワイトリスト、Pillow 画像再エンコード、XSS 対策 |
@@ -115,7 +115,15 @@ pip install -r requirements.txt
 - **Windows:** `python launcher.py`（または `run.bat` をダブルクリック）
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh`（または `python3 launcher.py`）
 - **ブラウザで開く:** `http://localhost:5000`
-- **スマホ / iPad:** 画面左下の **`スマホ / iPad 接続`** から同じ Wi-Fi 上で QR コードを読み取ってください。
+- **スマホ / iPad:** 画面左下の **`スマホ / iPad 接続`** から同じ Wi-Fi 上で QR コードを読み取ってください（6桁 PIN 対応）。
+
+### 🐳 Docker Compose で実行
+```bash
+cp .env.example .env
+# docker-compose.yml で音楽フォルダ (./music:/music:ro) を指定して起動
+docker compose up -d
+```
+- `MONDPLAY_PUBLIC_URL=http://<ホストLAN_IP>:5000` を設定すると QR コードにホストアドレスが反映されます。`MONDPLAY_PIN` 未指定時は自動生成された 6 桁 PIN がログに出力されます。
 
 ---
 

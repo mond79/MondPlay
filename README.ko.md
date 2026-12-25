@@ -86,8 +86,8 @@ Web Audio API, Document Picture-in-Picture API, PWA(Service Worker), iTunes Sear
 |------|------|
 | 🌐 **4개 국어 다국어 지원 (한·영·일·중)** | **한국어 · English · 日本語 · 简体中文** 실시간 전환 및 브라우저·OS 언어 자동 감지 — 웹 화면과 시스템 트레이 메뉴까지 새로고침 없이 즉시 반영 |
 | 🔄 **인앱 자동 업데이트 (SHA-256 무결성 검증)** | 설정 창에서 최신 GitHub Releases 자동 확인·릴리스 노트 미리보기·`SHA256SUMS.txt` 해시 검증 후 Windows 원클릭 자동 업그레이드(macOS 안전 다운로드) 지원 |
-| 📱 **모바일·아이패드 최적화 & PWA 설치** | 1024px 태블릿(iPad Pro/Air)까지 터치 시킹·풀스크린 좌우 스와이프 곡 전환 지원, 홈 화면 독립 앱(PWA) 설치 가능 |
-| 📷 **같은 Wi-Fi QR 코드 원클릭 접속** | PC 사이드바/설정에서 로컬 IP 자동 감지 오프라인 QR 코드 표시 — 폰·아이패드 카메라로 찍어 즉시 접속 |
+| 📱 **모바일·아이패드 최적화 & 잠금화면 재생** | 1024px 태블릿(iPad Pro/Air)까지 터치 시킹·풀스크린 스와이프·PWA 홈 화면 설치 및 **화면 꺼짐 백그라운드 재생** 지원 |
+| 📷 **같은 Wi-Fi QR 자동 인증 & 6자리 PIN 잠금** | PC에서 보안 토큰 포함 오프라인 QR 코드 표시(스캔 시 자동 로그인), 주소 직접 입력 시 **6자리 PIN 잠금**(5회 오입력 5분 잠금, 새 PIN 재발급 시 기존 세션 만료, 설정에서 LAN 접속 ON/OFF 가능) |
 | 📊 **청취 통계 대시보드 & 연말 결산 (Wrapped)** | 순수 CSS 차트(탑 아티스트·베스트 트랙·장르 도넛·최근 7일 활동) 및 Spotify Wrapped 스타일 스토리 리캡 |
 | ⌨️ **OS 미디어 세션 & 글로벌 단축키** | 키보드 물리 미디어 키 연동 및 `Space`, `←/→`, `Shift+←/→`, `↑/↓`, `M`, `R`, `S`, `F`, `Ctrl+F`, `?` 단축키 |
 | 🔒 **로컬·LAN 보안 설계** | 동일 출처(Same-Origin)/CSRF 차단, PC 파일 탐색·초기화·업데이트 설치 API `localhost` 격리, SQL 컬럼 화이트리스트, 오디오 확장자·이미지 업로드 검증 및 Stored XSS 방어 |
@@ -128,7 +128,16 @@ pip install -r requirements.txt
 - **Windows:** `python launcher.py` (또는 `run.bat` 더블클릭)
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh`
 - **PC 브라우저:** `http://localhost:5000`
-- **아이폰 / 아이패드:** PC 화면 좌측 하단 **`폰/아이패드 연결`** → 카메라로 **QR 코드** 스캔 (같은 Wi-Fi 환경)
+- **아이폰 / 아이패드:** PC 화면 좌측 하단 **`폰/아이패드 연결`** → 카메라로 **QR 코드** 스캔 (또는 6자리 PIN 입력)
+
+### 🐳 Docker Compose로 실행하기
+```bash
+cp .env.example .env
+# docker-compose.yml에서 음악 폴더 경로(./music:/music:ro) 지정 후 실행
+docker compose up -d
+```
+- `MONDPLAY_PUBLIC_URL=http://<호스트_LAN_IP>:5000`을 지정하면 QR 코드에 컨테이너 IP 대신 호스트 주소가 표시됩니다.
+- `MONDPLAY_PIN`을 미지정하면 최초 실행 시 6자리 PIN이 자동 생성되어 컨테이너 로그에 출력됩니다.
 
 ---
 

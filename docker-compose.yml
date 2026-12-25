@@ -1,0 +1,19 @@
+services:
+  mondplay:
+    build: .
+    container_name: mondplay
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      # Change ./music to your local music library folder
+      - ./music:/music:ro
+      - ./data:/app/data
+    environment:
+      - MONDPLAY_DOCKER=1
+      # Optional: host URL used in QR code so phones connect to your LAN IP instead of container IP
+      # - MONDPLAY_PUBLIC_URL=http://192.168.0.10:5000
+      # Optional: set your own 6-digit access PIN (auto-generated and printed in logs if omitted)
+      # - MONDPLAY_PIN=123456
+      # Optional: disable built-in PIN auth only if behind your own reverse proxy authentication
+      # - MONDPLAY_NO_AUTH=1

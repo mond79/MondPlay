@@ -801,6 +801,62 @@ const App = {
                 }
             });
         }
+
+        // 설정 모달의 '모바일 · LAN 외부 접속 허용' 토글
+        const lanToggle = document.getElementById('lan-access-toggle');
+        if (lanToggle) {
+            fetch('/api/auth/status')
+                .then(r => (r.ok ? r.json() : null))
+                .then(st => {
+                    if (!st) return;
+                    lanToggle.checked = st.lan_enabled !== false;
+                    lanToggle.disabled = st.is_local === false;
+                })
+                .catch(() => {});
+
+            lanToggle.addEventListener('change', async () => {
+                const desired = lanToggle.checked;
+                try {
+                    const res = await fetch('/api/settings/lan-access', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ enabled: desired }),
+                    });
+                    if (!res.ok) {
+                        lanToggle.checked = !desired;
+                        return;
+                    }
+                    this.showToast(desired ? t('qr.lanToggledOn') : t('qr.lanToggledOff'));
+                } catch (_) {
+                    lanToggle.checked = !desired;
+                }
+            });
+        }
+
+        // 새 PIN 재발급 버튼 (기존 외부 기기 세션 및 QR 즉시 만료)
+        const rotatePinBtn = document.getElementById('btn-rotate-lan-pin');
+        if (rotatePinBtn) {
+            rotatePinBtn.addEventListener('click', async () => {
+                rotatePinBtn.disabled = true;
+                try {
+                    const res = await fetch('/api/settings/lan-pin/rotate', { method: 'POST' });
+                    const data = await res.json();
+                    if (res.ok && data.pin) {
+                        const pinEl = document.getElementById('mobile-connect-pin');
+                        if (pinEl) pinEl.textContent = data.pin;
+                        const activeIp = ipSelect && !ipSelect.parentElement.classList.contains('hidden')
+                            ? ipSelect.value
+                            : (this._mobileConnectActiveIp || '127.0.0.1');
+                        this._renderMobileConnectTarget(activeIp, this._mobileConnectPort || 5000);
+                        this.showToast(t('qr.pinRotated'));
+                    }
+                } catch (_) {
+                    this.showToast('PIN 재발급 중 오류가 발생했습니다');
+                } finally {
+                    rotatePinBtn.disabled = false;
+                }
+            });
+        }
     },
 
     async _openMobileConnectModal() {
@@ -808,16 +864,43 @@ const App = {
         const urlEl = document.getElementById('mobile-connect-url');
         const ipRow = document.getElementById('mobile-connect-ip-row');
         const ipSelect = document.getElementById('mobile-connect-ip-select');
+        const pinRow = document.getElementById('mobile-connect-pin-row');
+        const pinEl = document.getElementById('mobile-connect-pin');
+        const pinHint = document.getElementById('mobile-connect-pin-hint');
+        const disabledNotice = document.getElementById('mobile-connect-disabled-notice');
         if (!overlay) return;
 
         overlay.classList.remove('hidden');
-        if (urlEl) urlEl.textContent = '네트워크 주소 확인 중...';
+        if (urlEl) urlEl.textContent = t('qr.loading');
 
         try {
             const res = await fetch('/api/network/info');
             const info = await res.json();
             this._mobileConnectPort = info.port || 5000;
             const ips = Array.isArray(info.ips) && info.ips.length ? info.ips : [info.primary_ip || '127.0.0.1'];
+            this._mobileConnectActiveIp = ips[0];
+
+            if (disabledNotice) {
+                disabledNotice.classList.toggle('hidden', info.lan_enabled !== false);
+            }
+            if (pinRow && pinEl) {
+                if (info.pin) {
+                    pinEl.textContent = info.pin;
+                    pinRow.classList.remove('hidden');
+                    if (pinHint) pinHint.classList.remove('hidden');
+                } else {
+                    pinRow.classList.add('hidden');
+                    if (pinHint) pinHint.classList.add('hidden');
+                }
+            }
+
+            if (info.public_url) {
+                if (ipRow) ipRow.classList.add('hidden');
+                const qrImg = document.getElementById('mobile-connect-qr-img');
+                if (urlEl) urlEl.textContent = info.public_url;
+                if (qrImg) qrImg.src = `/api/network/qr?t=${Date.now()}`;
+                return;
+            }
 
             if (ipRow && ipSelect) {
                 if (ips.length > 1) {
@@ -842,6 +925,7 @@ const App = {
     },
 
     _renderMobileConnectTarget(ip, port) {
+        this._mobileConnectActiveIp = ip;
         const urlEl = document.getElementById('mobile-connect-url');
         const qrImg = document.getElementById('mobile-connect-qr-img');
         const url = `http://${ip}:${port}`;

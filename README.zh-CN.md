@@ -89,7 +89,7 @@
 |------|------|
 | 🌐 **四国语言界面与系统托盘** | 支持 **简体中文 · English · 한국어 · 日本語** 自动检测，无需刷新即可同步切换网页界面与系统托盘菜单 |
 | 🔄 **应用内自动更新** | 设置中自动检查 GitHub Releases 并校验 **`SHA256SUMS.txt`**，Windows 一键静默升级重启（macOS 自动保存到下载目录并打开 Finder） |
-| 📷 **局域网 Wi-Fi 二维码直连** | 自动检测本机局域网 IP 生成离线二维码，手机/iPad 相机扫码即开，支持作为独立 PWA 安装到主屏幕 |
+| 📷 **局域网 QR 自动认证 & 6 位 PIN 锁** | 扫描离线二维码自动认证（支持锁屏后台播放与 PWA 安装）；手动访问地址需输入 6 位 PIN 码（连续错 5 次锁定 5 分钟，可在设置中开关局域网访问） |
 | 📊 **听歌统计与年度总结 (Wrapped)** | 热门艺人、热门单曲、流派分布、近 7 天活跃图表及 Spotify Wrapped 风格故事回顾 |
 | ⌨️ **硬件媒体键与全局快捷键** | 支持键盘多媒体按键及 `Space`、`←/→`、`Shift+←/→`、`↑/↓`、`M`、`R`、`S`、`F`、`Ctrl+F`、`?` |
 | 🔒 **本地优先安全架构** | Same-Origin/CSRF 防护、PC 文件浏览/重置/更新接口严格隔离至 `localhost`、SQL 字段白名单、Pillow 图片重编码及 XSS 防护 |
@@ -115,7 +115,15 @@ pip install -r requirements.txt
 - **Windows:** `python launcher.py`（或双击 `run.bat`）
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh`（或 `python3 launcher.py`）
 - **浏览器访问:** `http://localhost:5000`
-- **手机 / iPad 访问:** 点击左侧栏底部 **`手机 / iPad 连接`**，在同一 Wi-Fi 下扫描二维码即可。
+- **手机 / iPad 访问:** 点击左侧栏底部 **`手机 / iPad 连接`**，在同一 Wi-Fi 下扫描二维码或输入 6 位 PIN 码即可。
+
+### 🐳 使用 Docker Compose 运行
+```bash
+cp .env.example .env
+# 在 docker-compose.yml 中挂载本地音乐目录 (./music:/music:ro) 后启动
+docker compose up -d
+```
+- 设置 `MONDPLAY_PUBLIC_URL=http://<宿主机LAN_IP>:5000` 可让手机扫码直接访问宿主机地址；未设置 `MONDPLAY_PIN` 时会自动生成 6 位 PIN 并打印在容器日志中。
 
 ---
 
